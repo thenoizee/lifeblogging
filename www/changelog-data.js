@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v17.21.0-alpha",
+    date: "2026-11-28",
+    changes: [
+        "In Suite-Wide Toasts (SharedNav): Unified showToast() across BookTrackr, HydrationTrackr, MoneyManagr, and VidTrackr to route through SharedNav's window.showToast / nav.showToast, removing duplicate #toast-container / #toast-box / #toast DOM elements and custom .toast CSS while preserving VidTrackr's Trakt error suppression.",
+        "In PWA & <head> Standardisation: Added <link rel=\"manifest\" href=\"/manifest.json\"> to the 12 apps missing it (BookTrackr, IconGenerator, JournalTrackr, LabelGenerator, LightManagr, MoneyManagr, NoteTrackr, PodTrackr, RouteTrackr, Time, VidTrackr, and Work), added viewport-fit=cover across 26 active apps, and updated SharedNav.applyTheme() to dynamically sync <meta name=\"theme-color\"> (#111827 dark / #f9fafb light).",
+        "In Assets & CSS Cleanup: Updated FontAwesome from 6.4.0 to 6.5.1 and added a favicon in Landing, replaced the broken ./favicons/clock.svg reference in Time with an inline SVG clock icon, removed the redundant www/input.css entry file, and rebuilt minified output.css."
+    ]
+},
+    {
     version: "v17.20.0-alpha",
     date: "2026-11-28",
     changes: [

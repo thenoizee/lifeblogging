@@ -908,6 +908,14 @@ export class AppNavigation {
         }
         localStorage.setItem('theme', isDark ? 'dark' : 'light');
 
+        let themeMeta = document.querySelector('meta[name="theme-color"]');
+        if (!themeMeta) {
+            themeMeta = document.createElement('meta');
+            themeMeta.name = 'theme-color';
+            document.head.appendChild(themeMeta);
+        }
+        themeMeta.setAttribute('content', isDark ? '#111827' : '#f9fafb');
+
         const moon = document.getElementById('theme-icon-moon');
         const sun = document.getElementById('theme-icon-sun');
         if (moon && sun) {
