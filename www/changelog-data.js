@@ -2,6 +2,17 @@
 
 export const changelogData = [
     {
+    version: "v17.20.0-alpha",
+    date: "2026-11-28",
+    changes: [
+        "In Suite-Wide Boot & Memory (version.js & Exporters): Switched 14 remaining apps (Account, Analyser, Dailies, FoodTrackr, HealthManagr, LightManagr, Log, PDF Tools, PlantTrackr, PodTrackr, TaskTrackr, VehicleManagr, VidTrackr, and Work) from importing the 7,500-line /changelog-data.js to the lightweight /version.js export, added deferred URL.revokeObjectURL() cleanup across file/backup exporters in Account, PodTrackr, HealthManagr, VehicleManagr, PlantTrackr, and Time, and added defer to synchronous <head> CDN scripts in FoodTrackr (Sortable.min.js, html5-qrcode.min.js) and TaskTrackr (Sortable.min.js, canvas-confetti, marked.min.js).",
+        "In SharedNav & Service Worker: Stored and cleaned up notificationsUnsubscribe in listenToNotifications() on auth changes, reused a single BroadcastChannel('app-notifications') instance in SharedNav while closing channels immediately after postMessage() in sw.js, replaced O(N) cache.keys() scans on clean-URL cache misses with direct cache.match() lookups, and capped lifeblogging-external-assets-v2 at 100 entries on activate.",
+        "In Dashboard, MoneyManagr, PlantTrackr & FoodTrackr (Listener Leaks): Added cleanupListeners() on auth re-entry and replaced stacked click binding on #toggle-cooking-view in Dashboard; tracked and unsubscribed all 8 remaining Firestore listeners in MoneyManagr; tracked the 5 settings onSnapshot listeners in PlantTrackr; and tracked sourdoughSettingsUnsub, deduplicated window listeners, and cleared deletedItemsMemory on Undo in FoodTrackr.",
+        "In TaskTrackr, LightManagr, PDF Tools & PodTrackr: Replaced TaskTrackr's permanent 150ms URL-polling setInterval with a one-time boot check + WidgetAction listener and cleaned up #side-pane transitionend listeners; added an in-flight isRefreshingLights guard to LightManagr's 1s polling loop; added blob URL revocation, pdfJSDoc.destroy() + pdfBytes cleanup in resetTool(), and per-page canvas zeroing in PDF Tools; and added limit(500) to PodTrackr's renderDashboard() history query plus dailyAvgChartInstance.destroy() in renderYearlyStats().",
+        "In Suite-Wide DOM & Input Performance: Eliminated repeated innerHTML += concatenation inside render loops in Dashboard (renderTickTickTasksList, renderPlantsWidget, renderPetsWidget), MoneyManagr (renderPreviewTable), HealthManagr (renderStockTab), RecipeManagr (renderModalLabels and shopping planner lists), and FoodTrackr (openPreviewMealModal); and added 120–150ms debouncing to live editor and search inputs in Work, RecipeManagr, FoodTrackr, HealthManagr, and PlantTrackr."
+    ]
+},
+    {
     version: "v17.19.0-alpha",
     date: "2026-11-28",
     changes: [

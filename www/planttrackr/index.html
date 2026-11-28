@@ -2068,7 +2068,7 @@
 
     <div id="message-box" class="message-box"></div>
     <script type="module">
-        import { changelogData } from '../changelog-data.js'; 
+        import { APP_VERSION } from '../version.js';
         import { AppNavigation } from '../shared-nav.js';
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { initializeAuth, browserLocalPersistence, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
@@ -7096,13 +7096,17 @@ window.saveCompostSettings = async () => {
                 if (state.unsubWish) state.unsubWish();
                 if (state.unsubSeeds) state.unsubSeeds();
                 if (state.themeUnsubscribe) state.themeUnsubscribe();
+                if (Array.isArray(state.unsubSettings)) {
+                    state.unsubSettings.forEach(u => { if (typeof u === 'function') u(); });
+                }
+                state.unsubSettings = [];
 
                 state.nav = new AppNavigation({
                     appName: 'PlantTrackr',
                     appIcon: 'fa-leaf',
                     themeColor: 'green',
                     userEmail: user.email,
-                    version: changelogData && changelogData.length > 0 ? changelogData[0].version : '1.0.0',
+                    version: APP_VERSION || '1.0.0',
                     activeTab: 'dashboard',
                     tabs: [
     { id: 'dashboard', label: 'Dashboard', icon: 'fa-border-all' },
@@ -7116,23 +7120,23 @@ window.saveCompostSettings = async () => {
                     }
                 });
 
-                onSnapshot(doc(db, 'users', state.user.uid, 'settings', 'lawn'), (snap) => {
+                state.unsubSettings.push(onSnapshot(doc(db, 'users', state.user.uid, 'settings', 'lawn'), (snap) => {
             state.lawn = snap.exists() ? snap.data() : null;
             scheduleRender({ dashboard: true });
-        });
+        }));
 
-        onSnapshot(doc(db, 'users', state.user.uid, 'settings', 'compost'), (snap) => {
-    state.compost = snap.exists() ? snap.data() : null;
+        state.unsubSettings.push(onSnapshot(doc(db, 'users', state.user.uid, 'settings', 'compost'), (snap) => {
+            state.compost = snap.exists() ? snap.data() : null;
     scheduleRender({ dashboard: true });
-});
+}));
 
-        onSnapshot(doc(db, 'users', state.user.uid, 'settings', 'apikeys'), (snap) => {
+        state.unsubSettings.push(onSnapshot(doc(db, 'users', state.user.uid, 'settings', 'apikeys'), (snap) => {
             state.apiKeys = snap.exists() ? snap.data() : null;
             const keyInput = document.getElementById("setting-perenual-key");
             if(keyInput && state.apiKeys?.perenual) keyInput.value = state.apiKeys.perenual;
-        });
+        }));
 
-        onSnapshot(doc(db, 'users', state.user.uid, 'settings', 'location'), async (snap) => {
+        state.unsubSettings.push(onSnapshot(doc(db, 'users', state.user.uid, 'settings', 'location'), async (snap) => {
             console.log("[DEBUG] Location snapshot received. Exists:", snap.exists());
             const data = snap.exists() ? snap.data() : null;
             console.log("[DEBUG] Location data received for:", data?.name || "Unnamed Location");
@@ -7149,11 +7153,11 @@ window.saveCompostSettings = async () => {
                 state.location = null;
                 state.weather = null; // Clear weather if location drops
                 if (locEl) locEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-yellow-500 mr-2"></i> Location Not Set`;
-                scheduleRender({ dashboard: true }); 
+                scheduleRender({ dashboard: true });
             }
-        });
+        }));
 
-                onSnapshot(doc(db, 'users', state.user.uid, 'settings', 'general'), async (snap) => {
+                state.unsubSettings.push(onSnapshot(doc(db, 'users', state.user.uid, 'settings', 'general'), async (snap) => {
                     if (snap.exists()) {
                         state.winterMode = snap.data().winterMode || false;
                         state.autoRainWater = snap.data().autoRainWater || false;
@@ -7187,8 +7191,8 @@ window.saveCompostSettings = async () => {
                     }
                     if(getEl("auto-rain-threshold")) getEl("auto-rain-threshold").value = state.autoRainThreshold;
 
-                    renderDashboard(); 
-                });
+                    renderDashboard();
+                }));
 
                 getEl("winter-mode-toggle").addEventListener('change', async (e) => {
                     await setDoc(doc(db, 'users', state.user.uid, 'settings', 'general'), { 
@@ -7411,6 +7415,10 @@ window.saveCompostSettings = async () => {
 
                 const themeDocRef = doc(db, 'users', user.uid, 'settings', 'theme');
                 if (state.themeUnsubscribe) state.themeUnsubscribe();
+                if (Array.isArray(state.unsubSettings)) {
+                    state.unsubSettings.forEach(u => { if (typeof u === 'function') u(); });
+                }
+                state.unsubSettings = [];
                 
                 state.themeUnsubscribe = onSnapshot(themeDocRef, (docSnapshot) => {
                     if (docSnapshot.exists()) {
@@ -7528,18 +7536,19 @@ window.saveCompostSettings = async () => {
             }
         });
 
-        getEl("history-search").oninput = renderHistory;
+        let ptHistSearchTimer = null;
+        getEl("history-search").oninput = () => { clearTimeout(ptHistSearchTimer); ptHistSearchTimer = setTimeout(renderHistory, 150); };
 
         getEl("export-json-btn").onclick = () => {
             const blob = new Blob([JSON.stringify({plants: state.plants, logs: state.logs, locations: state.locations}, null, 2)], {type: "application/json"});
-            const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "plants_backup.json"; a.click();
+            const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "plants_backup.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
         };
         getEl("export-csv-btn").onclick = () => {
             const csv = Papa.unparse(state.logs.map(l => ({
                 date: l.date, plant: state.plants.find(p=>p.id===l.plantId)?.name, type: l.type, notes: l.notes
             })));
             const blob = new Blob([csv], {type: "text/csv"});
-            const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "plant_logs.csv"; a.click();
+            const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "plant_logs.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
         };
 
         document.getElementById("layout-location-select").addEventListener("change", renderLayout);

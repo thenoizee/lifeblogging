@@ -25,9 +25,9 @@
     <link rel="modulepreload" href="/shared-dialog.js">
     <link rel="modulepreload" href="/version.js">
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
     
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script defer src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com" media="print" onload="this.media='all'">
     <noscript><link rel="preconnect" href="https://fonts.googleapis.com"></noscript>
@@ -2188,7 +2188,7 @@ body.bulk-active {
     </div>
     
     <script type="module">
-      import { changelogData } from '../changelog-data.js'; 
+      import { APP_VERSION } from '../version.js';
 // Add this import:
 import { AppNavigation } from '../shared-nav.js';
       import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -2414,7 +2414,7 @@ const showUndoToast = (message, itemData, collectionName, docId) => {
             onClick: async () => {
                 isUndone = true;
                 try {
-                    await setDoc(doc(db, `users/${user.uid}/${collectionName}`, docId), itemData);
+                    await setDoc(doc(db, `users/${user.uid}/${collectionName}`, docId), itemData); deletedItemsMemory.delete(docId);
                     window.showToast('Action undone.', 'success');
                 } catch (e) {
                     console.error(e);
@@ -2624,8 +2624,10 @@ const compressImage = (file, maxWidth = 800) => {
       });
 
       // Settings (Birthday) Logic
+      let sourdoughSettingsUnsub = null;
       const loadSourdoughSettings = async () => {
-          onSnapshot(doc(db, 'users', user.uid, 'settings', 'sourdough'), (docSnap) => {
+          if (sourdoughSettingsUnsub) sourdoughSettingsUnsub();
+          sourdoughSettingsUnsub = onSnapshot(doc(db, 'users', user.uid, 'settings', 'sourdough'), (docSnap) => {
               if (docSnap.exists() && docSnap.data().birthday) {
                   const bday = docSnap.data().birthday.toDate();
                   updateAgeDisplay(bday);
@@ -2673,6 +2675,7 @@ const compressImage = (file, maxWidth = 800) => {
       document.getElementById('close-sourdough-modal')?.addEventListener('click', () => {
           document.getElementById('sourdough-modal').classList.add('hidden');
           if(sourdoughUnsub) sourdoughUnsub();
+          if(sourdoughSettingsUnsub) { sourdoughSettingsUnsub(); sourdoughSettingsUnsub = null; }
       });
 
       // 2. Real-time Calculation
@@ -2910,7 +2913,11 @@ const compressImage = (file, maxWidth = 800) => {
           }
       };
 
-      document.getElementById('sd-history-search')?.addEventListener('input', renderSourdoughHistoryList);
+      let sdSearchTimer = null;
+      document.getElementById('sd-history-search')?.addEventListener('input', () => {
+          clearTimeout(sdSearchTimer);
+          sdSearchTimer = setTimeout(renderSourdoughHistoryList, 150);
+      });
 
       // 4. Load & Render History (with Stats & Edit button)
       const loadSourdoughLogs = () => {
@@ -2927,6 +2934,7 @@ const compressImage = (file, maxWidth = 800) => {
           }
           
           if(sourdoughUnsub) sourdoughUnsub();
+          if(sourdoughSettingsUnsub) { sourdoughSettingsUnsub(); sourdoughSettingsUnsub = null; }
           
           sourdoughUnsub = onSnapshot(q, (snapshot) => {
               sourdoughLogsCache = snapshot.docs.map(docSnap => ({ id: docSnap.id, data: docSnap.data() }));
@@ -7551,12 +7559,10 @@ document.getElementById('bulk-save-meal-btn')?.addEventListener('click', () => {
 const openPreviewMealModal = (meal) => {
     document.getElementById('preview-meal-title').textContent = meal.name;
     const list = document.getElementById('preview-meal-list');
-    list.innerHTML = '';
     let totalCals = 0;
-    
-    meal.items.forEach(item => {
+    list.innerHTML = meal.items.map(item => {
         if (!item.isOptional) totalCals += (item.calories || 0);
-        list.innerHTML += `
+        return `
             <div class="flex justify-between py-1 border-b border-gray-200 dark:border-gray-700 last:border-0 ${item.isOptional ? 'opacity-50' : ''}">
                 <div class="truncate pr-2">
                     <span class="font-bold">${(item.quantity || 100)}g</span> - ${item.name} ${item.isOptional ? '(OPT)' : ''}
@@ -7566,7 +7572,7 @@ const openPreviewMealModal = (meal) => {
                 </div>
             </div>
         `;
-    });
+    }).join('');
     
     document.getElementById('preview-meal-total-cals').textContent = totalCals.toFixed(0) + ' kcal (Base)';
     
@@ -7850,7 +7856,7 @@ const switchTab = (tabId) => {
                       appIcon: 'fa-apple-whole',
                       themeColor: 'orange',
                       userEmail: user.email,
-                      version: (changelogData && changelogData[0]) ? changelogData[0].version : '1.0.0',
+                      version: APP_VERSION || '1.0.0',
                       activeTab: initialTab === 'dashboard' ? 'log-food' : initialTab,
                       tabs: [
                         { id: 'log-food', label: 'Log', icon: 'fa-circle-plus' },
@@ -7859,8 +7865,8 @@ const switchTab = (tabId) => {
                     ]
                   });
 
-                  window.addEventListener('tab-changed', (e) => switchTab(e.detail.tabId));
-                  window.addEventListener('app-logout-request', () => signOut(auth));
+                  if (!window._ftWindowListenersBound) { window._ftWindowListenersBound = true; window.addEventListener('tab-changed', (e) => switchTab(e.detail.tabId)); window.addEventListener('app-logout-request', () => signOut(auth)); }
+                  // (bound above)
               } else {
                   nav.updateUser(user.email);
               }
@@ -7999,7 +8005,7 @@ const switchTab = (tabId) => {
               if (loadingScreen) loadingScreen.style.display = 'none';
 
               // Tear down all active Firestore listeners to prevent memory leaks & permission errors
-              [foodLogUnsub, waterLogUnsub, themeUnsubscribe, goalsUnsub, favsUnsub, mealsUnsub, recipesUnsub, leftoversUnsub, sourdoughUnsub].forEach(unsub => {
+              [foodLogUnsub, waterLogUnsub, themeUnsubscribe, goalsUnsub, favsUnsub, mealsUnsub, recipesUnsub, leftoversUnsub, sourdoughUnsub, sourdoughSettingsUnsub].forEach(unsub => {
                   if (typeof unsub === 'function') unsub();
               });
               console.debug("[Auth] User signed out. Cleaned up all Firestore listeners.");
@@ -8349,7 +8355,11 @@ document.getElementById('save-favorite-btn').addEventListener('click', async () 
           renderHistoryTable(true);
       });
       
-      document.getElementById('my-foods-search-input')?.addEventListener('input', () => renderMyFoods());
+      let myFoodsSearchTimer = null;
+      document.getElementById('my-foods-search-input')?.addEventListener('input', () => {
+          clearTimeout(myFoodsSearchTimer);
+          myFoodsSearchTimer = setTimeout(renderMyFoods, 150);
+      });
       document.getElementById('my-foods-search-clear')?.addEventListener('click', () => {
           const inp = document.getElementById('my-foods-search-input');
           if (inp) inp.value = '';

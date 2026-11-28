@@ -47,6 +47,8 @@ export class AppNavigation {
         
         this.notifications = []; 
         this.unreadCount = 0;
+        this.notificationsUnsubscribe = null;
+        this.notificationChannel = null;
         
         this.hubApps = [
             { name: 'Dashboard', url: '/dashboard', icon: 'fa-gauge-high', color: 'bg-slate-700' },
@@ -1080,6 +1082,11 @@ export class AppNavigation {
 
         const auth = getAuth();
         onAuthStateChanged(auth, user => {
+            if (this.notificationsUnsubscribe) {
+                this.notificationsUnsubscribe();
+                this.notificationsUnsubscribe = null;
+            }
+
             if (!user) {
                 const path = window.location.pathname;
                 if (path !== '/' && path !== '/index.html' && path !== '/public/index.html' && !path.includes('callback')) {
@@ -1093,7 +1100,7 @@ export class AppNavigation {
                 const notifRef = collection(db, 'users', user.uid, 'notifications');
                 const q = query(notifRef, orderBy('time', 'desc'), limit(20));
 
-                onSnapshot(q, snapshot => {
+                this.notificationsUnsubscribe = onSnapshot(q, snapshot => {
                     this.notifications = [];
                     let unread = 0;
                     
@@ -1360,13 +1367,15 @@ export class AppNavigation {
         }
 
         // Connect to the Service Worker BroadcastChannel for FCM messages
-        const channel = new BroadcastChannel('app-notifications');
-        channel.onmessage = (event) => {
-            if (event.data && event.data.notification) {
-                // Pass the notification object to the app
-                this.addNotification(event.data.notification);
-            }
-        };
+        if (!this.notificationChannel && typeof BroadcastChannel !== 'undefined') {
+            this.notificationChannel = new BroadcastChannel('app-notifications');
+            this.notificationChannel.onmessage = (event) => {
+                if (event.data && event.data.notification) {
+                    // Pass the notification object to the app
+                    this.addNotification(event.data.notification);
+                }
+            };
+        }
 
         // Fallback for in-app triggered events (if you still use them elsewhere)
         window.addEventListener('app-new-notification', (e) => {

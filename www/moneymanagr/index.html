@@ -1350,6 +1350,12 @@
         let logFetchLimit = 250;
         let activityDisplayLimit = 50;
         let unsubscribeLogs = null;
+        let moneyUnsubscribers = [];
+        const cleanupMoneyListeners = () => {
+            if (unsubscribeLogs) { unsubscribeLogs(); unsubscribeLogs = null; }
+            moneyUnsubscribers.forEach(u => { if (typeof u === 'function') u(); });
+            moneyUnsubscribers = [];
+        };
         let weeklyTarget = parseFloat(localStorage.getItem('moneymanagr_weekly_target')) || 50;
 
         const debounce = (fn, delay = 180) => {
@@ -1500,6 +1506,7 @@ document.querySelectorAll('.currency-symbol').forEach(el => el.textContent = cur
 
         onAuthStateChanged(auth, (authUser) => {
             const loader = document.getElementById('app-loading-screen');
+            cleanupMoneyListeners();
             if (authUser) {
                 user = authUser;
                 document.getElementById('auth-container').style.display = 'none';
@@ -1508,11 +1515,11 @@ document.querySelectorAll('.currency-symbol').forEach(el => el.textContent = cur
                 if (!nav) initNav(); else nav.updateUser(user.email);
 
                 // Listeners
-                onSnapshot(query(collection(db, `users/${user.uid}/moneyPots`)), (snap) => {
+                moneyUnsubscribers.push(onSnapshot(query(collection(db, `users/${user.uid}/moneyPots`)), (snap) => {
                     pots = snap.docs.map(d => ({id: d.id, ...d.data()}));
                     renderPots();
                     updateTotalBalance();
-                });
+                }));
 
                 const attachLogsListener = () => {
                     if (unsubscribeLogs) unsubscribeLogs();
@@ -1534,37 +1541,37 @@ document.querySelectorAll('.currency-symbol').forEach(el => el.textContent = cur
                 };
                 attachLogsListener();
 
-                onSnapshot(query(collection(db, `users/${user.uid}/moneySubs`)), (snap) => {
+                moneyUnsubscribers.push(onSnapshot(query(collection(db, `users/${user.uid}/moneySubs`)), (snap) => {
                     subs = snap.docs.map(d => ({id: d.id, ...d.data()}));
                     renderSubscriptions();
                     checkSubscriptions();
-                });
+                }));
 
-                onSnapshot(query(collection(db, `users/${user.uid}/moneyBudgets`)), (snap) => {
+                moneyUnsubscribers.push(onSnapshot(query(collection(db, `users/${user.uid}/moneyBudgets`)), (snap) => {
                     budgets = snap.docs.map(d => ({id: d.id, ...d.data()}));
                     renderBudgetProgress();
-                });
+                }));
 
-                onSnapshot(query(collection(db, `users/${user.uid}/moneyRules`)), (snap) => {
+                moneyUnsubscribers.push(onSnapshot(query(collection(db, `users/${user.uid}/moneyRules`)), (snap) => {
                     rules = snap.docs.map(d => ({id: d.id, ...d.data()}));
                     const badge = document.getElementById('rules-count-badge');
                     if (badge) badge.textContent = rules.length;
-                });
+                }));
 
-                onSnapshot(query(collection(db, `users/${user.uid}/moneyAuditLogs`), orderBy('timestamp', 'desc'), limit(100)), (snap) => {
+                moneyUnsubscribers.push(onSnapshot(query(collection(db, `users/${user.uid}/moneyAuditLogs`), orderBy('timestamp', 'desc'), limit(100)), (snap) => {
                     auditLogs = snap.docs.map(d => ({id: d.id, ...d.data()}));
                     const badge = document.getElementById('audit-count-badge');
                     if (badge) badge.textContent = auditLogs.length;
-                });
+                }));
 
-                onSnapshot(query(collection(db, `users/${user.uid}/moneyCategories`)), (snap) => {
+                moneyUnsubscribers.push(onSnapshot(query(collection(db, `users/${user.uid}/moneyCategories`)), (snap) => {
                     const customCats = snap.docs.map(d => ({id: d.id, ...d.data()}));
                     categories = [...defaultCategories, ...customCats];
                     setupCategoryGrid();
                     setupActionModal();
-                });
+                }));
 
-                onSnapshot(doc(db, `users/${user.uid}/moneySettings`, 'preferences'), (snap) => {
+                moneyUnsubscribers.push(onSnapshot(doc(db, `users/${user.uid}/moneySettings`, 'preferences'), (snap) => {
                     if(snap.exists()) {
                         const data = snap.data();
                         if (data.weeklyTarget) {
@@ -1590,7 +1597,7 @@ document.querySelectorAll('.currency-symbol').forEach(el => el.textContent = cur
                             updateTotalBalance();
                         }
                     }
-                });
+                }));
 
                 // ONE-TIME MIGRATION: Move old local storage pending items to Firebase
                 const savedPending = localStorage.getItem(`moneymanagr_pending_${user.uid}`);
@@ -1606,11 +1613,11 @@ document.querySelectorAll('.currency-symbol').forEach(el => el.textContent = cur
                 }
 
                 // Real-time Firebase listener for pending import transactions
-                onSnapshot(query(collection(db, `users/${user.uid}/moneyPending`)), (snap) => {
+                moneyUnsubscribers.push(onSnapshot(query(collection(db, `users/${user.uid}/moneyPending`)), (snap) => {
                     pendingTransactions = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
                     updatePendingAlert();
                     renderInbox(); // Keep inbox list up to date in real time
-                });
+                }));
 
             } else {
                 user = null;
@@ -2672,6 +2679,7 @@ document.querySelectorAll('.currency-symbol').forEach(el => el.textContent = cur
                 tbody.innerHTML = '<tr><td colspan="5" class="px-3 py-4 text-center text-gray-500">No valid transactions found.</td></tr>';
                 document.getElementById('import-summary-text').textContent = "";
             } else {
+                const previewRowsHtml = [];
                 // Loop through and calculate totals universally, but only render filtered items
                 stagedImports.forEach((txn, idx) => {
                     if (txn.isDuplicate) dupCount++; 
@@ -2739,7 +2747,7 @@ document.querySelectorAll('.currency-symbol').forEach(el => el.textContent = cur
                         </div>`;
                 }
 
-                    tbody.innerHTML += `
+                    previewRowsHtml.push(`
                         <tr class="${rowBg} hover:bg-brand-50 dark:hover:bg-gray-700/50 transition-colors border-b border-gray-100 dark:border-gray-700">
                             <td class="p-2 border-r border-gray-200 dark:border-gray-700 text-center text-[10px] text-gray-400 bg-gray-50 dark:bg-gray-900 font-mono align-middle">${idx + 1}</td>
                             <td class="p-2 border-r border-gray-200 dark:border-gray-700 text-center align-middle">
@@ -2758,8 +2766,9 @@ document.querySelectorAll('.currency-symbol').forEach(el => el.textContent = cur
                             </td>
                             <td class="p-2.5 text-xs font-bold text-right whitespace-nowrap align-middle ${amountClass} ${txn.isDuplicate ? 'line-through opacity-60' : ''}">${txn.amount.toFixed(2)}</td>
                         </tr>
-                    `;
+                    `);
                 });
+                tbody.innerHTML = previewRowsHtml.join('');
                 
                 let summaryHTML = `<span class="bg-brand-100 dark:bg-brand-900/30 text-brand-700 dark:text-brand-300 px-2.5 py-1 rounded-full"><b>${newCount}</b> new</span>`;
                 if (potCount > 0) summaryHTML += ` <span class="bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 px-2.5 py-1 rounded-full ml-1"><b>${potCount}</b> to review</span>`;

@@ -198,7 +198,7 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { initializeAuth, browserLocalPersistence, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, setDoc, getDoc, collection, getDocs, deleteDoc, query, orderBy, limit, writeBatch, updateDoc, addDoc, where, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-        import { changelogData } from '/changelog-data.js';
+        import { APP_VERSION } from '/version.js';
         import { AppNavigation } from '/shared-nav.js';
         
         
@@ -231,13 +231,14 @@
         let episodeForNotes = null;
         let editingHistoryItem = null;
         let confirmCallback = null;
+        let dailyAvgChartInstance = null;
         // --- Navigation Initialization ---
         const nav = new AppNavigation({
             appName: 'PodTrackr',
             appIcon: 'fa-podcast',
             themeColor: 'purple', 
             userEmail: null, 
-            version: changelogData && changelogData.length > 0 ? changelogData[0].version : '1.0.0', //
+            version: APP_VERSION || '1.0.0',
             tabs: [
                 { id: 'dashboard', label: 'Dashboard', icon: 'fa-border-all' }, 
                 { id: 'feed', label: 'Feed', icon: 'fa-rss' },
@@ -490,7 +491,7 @@ window.addEventListener('app-logout-request', () => {
     // 1. Prepare References
     const podcastsRef = collection(db, `users/${currentUser.uid}/podtrackr_podcasts`);
     // Fetch more history items to get a better total count estimate, or create a specific stats doc later
-    const historyRef = query(collection(db, `users/${currentUser.uid}/podtrackr_history`), orderBy('listenedAt', 'desc')); 
+    const historyRef = query(collection(db, `users/${currentUser.uid}/podtrackr_history`), orderBy('listenedAt', 'desc'), limit(500)); 
     const profileRef = doc(db, `users/${currentUser.uid}/settings/profile`);
 
     // 2. Fetch All Data in Parallel
@@ -752,6 +753,10 @@ window.addEventListener('app-logout-request', () => {
             const yearlyHistory = history.filter(h => h.listenedAt?.toDate().getFullYear() === year);
             const statsContentEl = document.getElementById('stats-content');
 
+            if (dailyAvgChartInstance) {
+                dailyAvgChartInstance.destroy();
+                dailyAvgChartInstance = null;
+            }
             if (yearlyHistory.length === 0) {
                 statsContentEl.innerHTML = `<div class="card p-8 text-center"><p>No listening data for ${year}.</p></div>`;
                 return;
@@ -820,7 +825,7 @@ window.addEventListener('app-logout-request', () => {
                 </div>
             `;
 
-            new Chart(document.getElementById('daily-avg-chart').getContext('2d'), {
+            dailyAvgChartInstance = new Chart(document.getElementById('daily-avg-chart').getContext('2d'), {
                 type: 'bar',
                 data: {
                     labels: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
@@ -1421,6 +1426,7 @@ window.addEventListener('app-logout-request', () => {
                 const url = URL.createObjectURL(blob);
                 link.setAttribute('href', url);
                 link.setAttribute('download', 'podtrackr_history.csv');
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
                 link.style.visibility = 'hidden';
                 document.body.appendChild(link);
                 link.click();

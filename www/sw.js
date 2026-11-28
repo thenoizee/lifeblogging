@@ -76,6 +76,7 @@ try {
                 ...payload.data 
             }
         });
+        channel.close();
     });
 } catch (e) {
     console.warn('[sw.js] Offline: Skipping Firebase Messaging initialization.');
@@ -158,7 +159,15 @@ self.addEventListener('activate', event => {
           }
         })
       );
-    }).then(() => {
+    }).then(async () => {
+        // Cap external cache size to prevent unbounded storage growth
+        try {
+            const extCache = await caches.open(EXTERNAL_CACHE_NAME);
+            const extKeys = await extCache.keys();
+            if (extKeys.length > 100) {
+                await Promise.all(extKeys.slice(0, extKeys.length - 100).map(k => extCache.delete(k)));
+            }
+        } catch (e) {}
         console.log(`[sw.js] ✅ v${LATEST_VERSION} has claimed control of the clients.`);
         return self.clients.claim();
     })
@@ -210,13 +219,10 @@ self.addEventListener('fetch', event => {
         // Aggressive routing fallback for clean URLs (e.g. /tasktrackr -> /tasktrackr/index.html)
         if (!cachedResponse) {
           const basePath = url.pathname.replace(/\/$/, "");
-          const keys = await cache.keys();
-          for (const req of keys) {
-            const cachedPath = new URL(req.url).pathname;
-            if (cachedPath === basePath || cachedPath === basePath + '/' || cachedPath === basePath + '/index.html') {
-              cachedResponse = await cache.match(req);
-              break;
-            }
+          const fallbackPaths = [basePath || '/', basePath + '/', basePath + '/index.html'];
+          for (const path of fallbackPaths) {
+            cachedResponse = await cache.match(path, { ignoreSearch: true });
+            if (cachedResponse) break;
           }
         }
 
