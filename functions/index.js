@@ -758,3 +758,287 @@ exports.dreoCommand = onCall({ cors: true }, async (request) => {
   logger.error("Dreo Command Shotgun Failed", matrixString);
   throw new HttpsError("internal", `Dreo Matrix: ${matrixString}`); 
 });
+
+// ==========================================
+// 7. HTML / URL TO VECTOR PDF SNAPSHOT
+// ==========================================
+const isPrivateIp = (ip) => {
+  if (!ip) return true;
+  if (ip === "::1" || ip === "0.0.0.0") return true;
+  if (ip.startsWith("::ffff:")) ip = ip.slice(7);
+  // IPv6 private / link-local
+  const lower = ip.toLowerCase();
+  if (lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:")) return true;
+  const parts = ip.split(".").map(Number);
+  if (parts.length !== 4 || parts.some(Number.isNaN)) return false;
+  const [a, b] = parts;
+  if (a === 10 || a === 127 || a === 0) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+};
+
+exports.renderHtmlToPdf = onRequest(
+  { cors: true, memory: "2GiB", timeoutSeconds: 60 },
+  async (req, res) => {
+    res.set("Access-Control-Expose-Headers", "X-Page-Title");
+    if (req.method !== "POST") {
+      return res.status(405).json({ error: "Method not allowed. Use POST." });
+    }
+
+    const { mode = "url", url, html, options = {} } = req.body || {};
+    if (mode !== "url" && mode !== "html" && mode !== "mhtml") {
+      return res.status(400).json({ error: "Invalid mode. Must be 'url', 'html', or 'mhtml'." });
+    }
+
+    if (mode === "url") {
+      if (!url || typeof url !== "string") {
+        return res.status(400).json({ error: "Missing URL." });
+      }
+      let parsed;
+      try {
+        parsed = new URL(url);
+      } catch {
+        return res.status(400).json({ error: "Invalid URL format." });
+      }
+      if (!["http:", "https:"].includes(parsed.protocol)) {
+        return res.status(400).json({ error: "Only http and https URLs are supported." });
+      }
+      const host = parsed.hostname.toLowerCase();
+      if (host === "localhost" || host.endsWith(".local") || isPrivateIp(host)) {
+        return res.status(403).json({ error: "Private or local network URLs are not allowed." });
+      }
+      try {
+        const dns = require("dns").promises;
+        const resolved = await dns.lookup(host);
+        if (isPrivateIp(resolved.address)) {
+          return res.status(403).json({ error: "Resolved IP is in a private network." });
+        }
+      } catch {
+        return res.status(400).json({ error: "Could not resolve hostname." });
+      }
+    } else {
+      if (!html || typeof html !== "string") {
+        return res.status(400).json({ error: "Missing HTML content." });
+      }
+      if (html.length > 10 * 1024 * 1024) {
+        return res.status(413).json({ error: "HTML payload exceeds 10MB limit." });
+      }
+    }
+
+    let browser = null;
+    let tmpMhtmlPath = null;
+    try {
+      const puppeteer = require("puppeteer-core");
+      const fs = require("fs");
+      const os = require("os");
+      const path = require("path");
+      const { pathToFileURL } = require("url");
+
+      let executablePath;
+      let launchArgs;
+      let headlessMode = true;
+
+      if (process.platform === "win32") {
+        const winCandidates = [
+          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+          "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+          "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+          "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+        ];
+        executablePath = winCandidates.find((p) => fs.existsSync(p));
+        launchArgs = ["--no-sandbox", "--disable-setuid-sandbox", "--hide-scrollbars"];
+      }
+
+      if (!executablePath) {
+        const chromiumMod = await import("@sparticuz/chromium");
+        const chromium = chromiumMod.default || chromiumMod;
+        executablePath = await chromium.executablePath();
+        launchArgs = [...chromium.args, "--hide-scrollbars", "--disable-web-security"];
+        headlessMode = chromium.headless;
+      }
+
+      browser = await puppeteer.launch({
+        args: launchArgs,
+        defaultViewport: { width: 1280, height: 900, deviceScaleFactor: 1 },
+        executablePath,
+        headless: headlessMode,
+      });
+
+      const vpWidth = Math.min(Math.max(Number(options.viewportWidth) || 1280, 320), 2560);
+      const page = await browser.newPage();
+      await page.setViewport({ width: vpWidth, height: 900, deviceScaleFactor: 1 });
+      await page.setUserAgent(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      );
+
+      if (mode === "url") {
+        try {
+          await page.goto(url, { waitUntil: "networkidle2", timeout: 25000 });
+        } catch {
+          // Fallback if streaming/analytics keeps network busy
+          await page.waitForSelector("body", { timeout: 5000 }).catch(() => {});
+        }
+      } else if (mode === "mhtml") {
+        tmpMhtmlPath = path.join(os.tmpdir(), `snapshot-${crypto.randomUUID()}.mhtml`);
+        fs.writeFileSync(tmpMhtmlPath, html, "utf8");
+        try {
+          await page.goto(pathToFileURL(tmpMhtmlPath).href, { waitUntil: "networkidle0", timeout: 20000 });
+        } catch {
+          await page.waitForSelector("body", { timeout: 5000 }).catch(() => {});
+        }
+      } else {
+        try {
+          await page.setContent(html, { waitUntil: "networkidle0", timeout: 15000 });
+        } catch {
+          await page.waitForSelector("body", { timeout: 3000 }).catch(() => {});
+        }
+      }
+
+      const extraWait = Math.min(Math.max(Number(options.waitMs) || 400, 0), 5000);
+      if (extraWait > 0) {
+        await new Promise((r) => setTimeout(r, extraWait));
+      }
+
+      // Auto-scroll to trigger lazy-loaded images
+      if (options.autoScroll !== false && mode === "url") {
+        await page.evaluate(async () => {
+          const maxScroll = Math.min(document.body.scrollHeight, 15000);
+          for (let y = 0; y < maxScroll; y += 600) {
+            window.scrollTo(0, y);
+            await new Promise((r) => setTimeout(r, 80));
+          }
+          window.scrollTo(0, 0);
+        });
+        await new Promise((r) => setTimeout(r, 300));
+      }
+
+      // Optional: hide sticky headers, cookie banners & floating overlays
+      if (options.hideOverlays) {
+        await page.evaluate(() => {
+          const selectors = [
+            '[id*="cookie" i]', '[class*="cookie" i]',
+            '[id*="consent" i]', '[class*="consent" i]',
+            '[id*="gdpr" i]', '[class*="gdpr" i]',
+            '[aria-modal="true"]'
+          ];
+          document.querySelectorAll(selectors.join(",")).forEach((el) => {
+            const rect = el.getBoundingClientRect();
+            if (rect.height < window.innerHeight * 0.6) el.style.display = "none";
+          });
+          document.querySelectorAll("*").forEach((el) => {
+            const style = window.getComputedStyle(el);
+            if (style.position === "fixed" || style.position === "sticky") {
+              el.style.position = "static";
+            }
+          });
+        });
+      }
+
+      // Optional: Clean Reader Mode
+      if (options.readerMode) {
+        await page.evaluate(() => {
+          const title = document.title || "";
+          const candidates = [
+            document.querySelector("article"),
+            document.querySelector("main"),
+            document.querySelector('[role="main"]'),
+            document.body
+          ].filter(Boolean);
+
+          let best = candidates[0];
+          if (candidates.length > 1 && best === document.body) {
+            best = candidates.find((el) => (el.innerText || "").trim().length > 300) || document.body;
+          }
+
+          const clone = best.cloneNode(true);
+          clone.querySelectorAll("script, style, noscript, iframe, nav, aside, footer, form, button, [role='banner'], [role='navigation']").forEach((n) => n.remove());
+
+          const wrapper = document.createElement("div");
+          wrapper.style.cssText = "max-width: 760px; margin: 0 auto; padding: 32px 24px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Georgia, serif; font-size: 16px; line-height: 1.65; color: #111827; background: #ffffff;";
+          if (title && !clone.querySelector("h1")) {
+            const h1 = document.createElement("h1");
+            h1.textContent = title;
+            h1.style.cssText = "font-size: 28px; font-weight: 700; line-height: 1.25; margin-bottom: 20px; border-bottom: 1px solid #e5e7eb; padding-bottom: 12px;";
+            wrapper.appendChild(h1);
+          }
+          wrapper.appendChild(clone);
+
+          document.body.innerHTML = "";
+          document.body.style.cssText = "background: #ffffff; color: #111827; margin: 0;";
+          document.body.appendChild(wrapper);
+          document.querySelectorAll("img").forEach((img) => {
+            img.style.maxWidth = "100%";
+            img.style.height = "auto";
+          });
+        });
+      }
+
+      const mediaType = options.mediaType === "screen" ? "screen" : "print";
+      await page.emulateMediaType(mediaType);
+
+      if (options.unlockScroll) {
+        await page.addStyleTag({
+          content: "html, body { height: auto !important; max-height: none !important; overflow: visible !important; } *, *::before, *::after { max-height: none !important; }"
+        }).catch(() => {});
+      }
+
+      if (options.customCss && typeof options.customCss === "string") {
+        await page.addStyleTag({ content: options.customCss.slice(0, 50000) }).catch(() => {});
+      }
+
+      const marginPreset = options.margin || "none";
+      const marginMap = {
+        none: { top: "0mm", right: "0mm", bottom: "0mm", left: "0mm" },
+        minimal: { top: "8mm", right: "8mm", bottom: "8mm", left: "8mm" },
+        normal: { top: "16mm", right: "16mm", bottom: "16mm", left: "16mm" },
+      };
+      const margin = marginMap[marginPreset] || marginMap.minimal;
+
+      const scale = Math.min(Math.max(Number(options.scale) || 1, 0.5), 1.5);
+      const printBackground = options.printBackground !== false;
+      const landscape = Boolean(options.landscape);
+      const format = options.format || "A4";
+
+      const pageTitle = await page.title().catch(() => "");
+
+      let pdfOptions = {
+        printBackground,
+        scale,
+        margin,
+        preferCSSPageSize: false,
+      };
+
+      if (format === "Continuous") {
+        const dimensions = await page.evaluate(() => ({
+          width: Math.max(document.documentElement.scrollWidth, 1280),
+          height: Math.min(Math.max(document.documentElement.scrollHeight, 800), 14400),
+        }));
+        pdfOptions.width = `${landscape ? Math.max(dimensions.width, 1400) : 1280}px`;
+        pdfOptions.height = `${dimensions.height + 40}px`;
+        pdfOptions.pageRanges = "1";
+      } else {
+        pdfOptions.format = ["A4", "Letter", "Legal", "A3", "Tabloid"].includes(format) ? format : "A4";
+        pdfOptions.landscape = landscape;
+      }
+
+      const pdfBuffer = await page.pdf(pdfOptions);
+      if (pageTitle) {
+        res.set("X-Page-Title", encodeURIComponent(pageTitle));
+      }
+      res.set("Content-Type", "application/pdf");
+      res.status(200).send(Buffer.from(pdfBuffer));
+    } catch (error) {
+      logger.error("renderHtmlToPdf error:", error);
+      res.status(500).json({ error: error.message || "Failed to render PDF." });
+    } finally {
+      if (browser) {
+        await browser.close().catch(() => {});
+      }
+      if (tmpMhtmlPath) {
+        try { require("fs").unlinkSync(tmpMhtmlPath); } catch {}
+      }
+    }
+  }
+);
