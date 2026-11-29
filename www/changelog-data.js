@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v17.23.0-alpha",
+    date: "2026-11-29",
+    changes: [
+        "In PDF Tools (HTML / Web / MHTML to Vector PDF): Added a new HTML & Website to PDF tool (#panel-htmltopdf) supporting public Website URLs, pasted/dropped HTML, Markdown, and Chrome Single-File (.mhtml/.mht) snapshots, plus a Login-Walled Page tab with a Snapshot-to-HTML bookmarklet and CSP-proof DevTools Console snippet.",
+        "In PDF Tools (Live PDF Preview & Layout Controls): Added an in-page Live PDF Preview powered by pdf.js with auto-refresh on option changes, defaulted to Print Stylesheet + 0mm margins, and added Paper Size (A4, Letter, Legal, A3, Continuous Single Page), Orientation, Viewport Width presets (390px–1920px), Scale, Clean Reader Mode, Hide Sticky Banners, Unlock Scroll Containers, and Custom CSS Override, with automatic loading into the PDF Tools workspace.",
+        "In Cloud Functions (renderHtmlToPdf) & Service Worker (sw.js): Added exports.renderHtmlToPdf (2GiB, Puppeteer + @sparticuz/chromium with local Windows Chrome/Edge fallback, SSRF protection, and native file:// MHTML rendering) and bumped sw.js LATEST_VERSION to 2.0.19."
+    ]
+},
+    {
     version: "v17.22.0-alpha",
     date: "2026-11-29",
     changes: [
