@@ -7952,7 +7952,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
 
         // New Database Helper: Logs completed or partial watches securely to Firebase
         // Updated to accept a platform parameter to log where it was watched
-        window.logWatchToFirebase = async (item, type, progress, date, rating = null, platform = null, isImport = false) => {
+        window.logWatchToFirebase = async (item, type, progress, date, rating = null, platform = null, isImport = false, options = {}) => {
             if (!currentUser) return false;
             try {
                 // Robust ID extraction for movies, shows, and episodes
@@ -8003,7 +8003,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                 // We use setDoc with merge:true and a deterministic ID (Item ID + Watch Timestamp) 
                 // to automatically upsert data. This prevents duplicate entries while completely 
                 // eliminating the need for an expensive getDoc() read operation before writing!
-                await setDoc(docRef, payload, { merge: true });
+                const writePromises = [setDoc(docRef, payload, { merge: true })];
                 
                 // Smartly update the local full history cache to prevent aggressive invalidations
                 const resolvedDocId = docId || docRef.id;
@@ -8039,13 +8039,13 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                         // FIX: Directly overwrite maxSeason and maxEpisode with the newly logged episode.
                         // This perfectly supports "Rewatching" older seasons by moving the Up Next pointer 
                         // to the most recently watched episode, rather than the absolute highest episode ever seen.
-                        await setDoc(progressRef, {
+                        writePromises.push(setDoc(progressRef, {
                             showTmdbId: showTmdbId,
                             showObj: item.show,
                             maxSeason: s,
                             maxEpisode: e,
                             lastWatchedAt: date || new Date().toISOString()
-                        }, { merge: true });
+                        }, { merge: true }));
                     }
                 }
                 
@@ -8070,6 +8070,12 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                     }
                 }
                 window.invalidateProgressCaches();
+
+                if (options && options.optimistic) {
+                    Promise.all(writePromises).catch(e => console.error("Background Firebase Log Error:", e));
+                } else {
+                    await Promise.all(writePromises);
+                }
                 
                 return true;
             } catch (e) {
@@ -8085,9 +8091,9 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                 return;
             }
 
-            els.modal.classList.add('hidden'); 
-            showLoader(); 
-            
+            els.modal.classList.add('hidden');
+            const bgTasks = [];
+
             // Support both TMDB IDs and Trakt IDs seamlessly
             const traktId = currentModalItem.item.ids.trakt || currentModalItem.item.id;
             const type = currentModalItem.type;
@@ -8102,16 +8108,14 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
             const runtime = currentModalItem.item.runtime || 0;
 
             try { 
-                // 1. Handle Rating
+                // 1. Handle Rating (update RAM immediately, sync in background)
                 if (actionType === 'rate-only' || actionType === 'rate-log') {
-                    // Only push rating to Trakt if explicitly enabled
                     if (traktAccessToken && primaryDataSource === 'trakt') {
                         const payloadRate = { [rootKey]: [{ ...ids, rating: rating, rated_at: new Date().toISOString() }] }; 
-                        await fetch(`${TRAKT_API_URL}/sync/ratings`, { method: 'POST', headers: traktHeader(), body: JSON.stringify(payloadRate) }); 
+                        bgTasks.push(fetch(`${TRAKT_API_URL}/sync/ratings`, { method: 'POST', headers: traktHeader(), body: JSON.stringify(payloadRate) })); 
                     }
-                    // Push rating to Firebase Local DB
                     if (currentUser) {
-                        await setDoc(doc(db, `users/${currentUser.uid}/ratings`, String(traktId)), { rating: rating, ratedAt: new Date().toISOString() }, { merge: true });
+                        bgTasks.push(setDoc(doc(db, `users/${currentUser.uid}/ratings`, String(traktId)), { rating: rating, ratedAt: new Date().toISOString() }, { merge: true }));
                     }
                     // Save both String and numeric keys so composite TMDB episode IDs ("show-s-e") don't get truncated by parseInt
                     const ratedNow = new Date().toISOString();
@@ -8132,31 +8136,40 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                     
                     const passedRating = (actionType === 'rate-log') ? rating : null;
                     
-                    // A. Log to your independent Firebase database
+                    // A. Log to your independent Firebase database (optimistic RAM update + non-blocking write)
                     if (progress < 100 && currentUser) {
-                        // Save partial progress locally
                         const pbPayload = { id: traktId, progress: progress, type: type, paused_at: new Date().toISOString(), [type === 'episode' ? 'episode' : 'movie']: currentModalItem.item, show: currentModalItem.item.show || null };
-                        await setDoc(doc(db, `users/${currentUser.uid}/playback`, String(traktId)), pbPayload);
                         userPlayback.set(parseInt(traktId), pbPayload);
+                        bgTasks.push(setDoc(doc(db, `users/${currentUser.uid}/playback`, String(traktId)), pbPayload));
                         
                         localStorage.removeItem('vidtrackr_smart_up_next_local_v5');
                         localStorage.removeItem('vidtrackr_smart_up_next_local_v5_timestamp');
                     } else if (progress >= 100) {
-                        // Log full watch with platform info and clear partial progress
-                        await window.logWatchToFirebase(currentModalItem.item, type, progress, date, passedRating, selectedPlatform);
-                        if (currentUser) await deleteDoc(doc(db, `users/${currentUser.uid}/playback`, String(traktId)));
                         userPlayback.delete(parseInt(traktId));
+                        bgTasks.push(window.logWatchToFirebase(currentModalItem.item, type, progress, date, passedRating, selectedPlatform, false, { optimistic: true }));
+                        if (currentUser) bgTasks.push(deleteDoc(doc(db, `users/${currentUser.uid}/playback`, String(traktId))));
                     }
                     
-                    // B. Log to Trakt (Only if enabled and authenticated)
+                    // B. Log to Trakt in background (Only if enabled and authenticated)
                     if (traktAccessToken && primaryDataSource === 'trakt') {
                         if (progress < 100) {
                             const payloadScrobble = { [type === 'episode' ? 'episode' : 'movie']: { ...ids }, progress: progress, app_version: "1.0" };
-                            await fetch(`${TRAKT_API_URL}/scrobble/stop`, { method: 'POST', headers: traktHeader(), body: JSON.stringify(payloadScrobble) });
+                            bgTasks.push(fetch(`${TRAKT_API_URL}/scrobble/stop`, { method: 'POST', headers: traktHeader(), body: JSON.stringify(payloadScrobble) }));
                         } else {
                             const payloadLog = { [rootKey]: [{ ...ids, watched_at: date }] }; 
-                            await fetch(`${TRAKT_API_URL}/sync/history`, { method: 'POST', headers: traktHeader(), body: JSON.stringify(payloadLog) }); 
+                            bgTasks.push(fetch(`${TRAKT_API_URL}/sync/history`, { method: 'POST', headers: traktHeader(), body: JSON.stringify(payloadLog) })); 
                         }
+                    }
+
+                    if (bgTasks.length > 0) {
+                        if (window.appNav) window.appNav.setSyncState('syncing');
+                        Promise.all(bgTasks).then(() => {
+                            if (window.appNav) window.appNav.setSyncState('synced');
+                        }).catch(err => {
+                            console.error('Background log sync error:', err);
+                            if (window.appNav) window.appNav.setSyncState('error');
+                            showToast('Sync error saving log in background', 'error');
+                        });
                     }
                     
                     showToast(progress < 100 ? `Progress updated to ${Math.round(progress)}%` : `Logged as Watched`);

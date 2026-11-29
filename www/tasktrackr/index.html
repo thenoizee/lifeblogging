@@ -2030,6 +2030,7 @@ window.updateSyncStatus = (status) => {
 window.syncPendingTasks = async () => {
     if (window.isSyncingTasks) return;
     window.isSyncingTasks = true;
+    let hasMoreToSync = false;
 
     try {
         let pending = JSON.parse(localStorage.getItem('pendingTasks') || '[]');
@@ -2174,6 +2175,7 @@ window.syncPendingTasks = async () => {
                             if (cardEl.getAttribute('oncontextmenu')) cardEl.setAttribute('oncontextmenu', cardEl.getAttribute('oncontextmenu').replaceAll(tempId, savedTask.id));
                             
                             cardEl.innerHTML = cardEl.innerHTML.replaceAll(tempId, savedTask.id);
+                            cardEl.querySelectorAll('.temp-sync-badge').forEach(b => b.remove());
                         });
                         
                         if (typeof selectedTasks !== 'undefined' && selectedTasks.has(tempId)) {
@@ -2194,18 +2196,33 @@ window.syncPendingTasks = async () => {
             }
         }
 
+        const remappedIds = window._tempIdMap || {};
         const currentPending = JSON.parse(localStorage.getItem('pendingTasks') || '[]');
-        const failedOrNew = currentPending.filter(cp => 
-            remaining.some(r => r.tempId === cp.tempId) || 
-            !pending.some(p => p.tempId === cp.tempId)     
-        );
+        const failedOrNew = [];
+        for (const cp of currentPending) {
+            const matchedOrig = pending.find(p => p.tempId === cp.tempId);
+            if (remaining.some(r => r.tempId === cp.tempId) || !matchedOrig) {
+                failedOrNew.push(cp);
+            } else if (cp.queuedAt && matchedOrig.queuedAt !== cp.queuedAt) {
+                // A newer edit/completion was queued for this task while it was syncing in the background
+                const realId = remappedIds[cp.tempId] || cp.tempId;
+                cp.tempId = realId;
+                if (cp.mergedTask) cp.mergedTask.id = realId;
+                if (cp.payload && cp.payload.id) cp.payload.id = realId;
+                failedOrNew.push(cp);
+            }
+        }
 
         localStorage.setItem('pendingTasks', JSON.stringify(failedOrNew));
         saveTaskCacheToStorage(taskCache);
+        hasMoreToSync = failedOrNew.length > 0 && remaining.length === 0;
         
     } finally {
         // [FIX] Bulletproof queue release to ensure no permanent thread lockouts
         window.isSyncingTasks = false;
+        if (hasMoreToSync && navigator.onLine) {
+            setTimeout(() => { if (window.syncPendingTasks) window.syncPendingTasks(); }, 50);
+        }
     }
 };
 
@@ -2912,8 +2929,28 @@ const fetchAllData = async () => {
             });
 
             const pendingQueue = JSON.parse(localStorage.getItem('pendingTasks') || '[]');
+            const pendingById = new Map(pendingQueue.map(pt => [pt.tempId, pt]));
+            const deletedIds = window._deletedTempIds || new Set();
+
+            // Prevent stale server responses from resurrecting tasks deleted or completed while fetchAllData was in flight
+            for (let i = newCache.length - 1; i >= 0; i--) {
+                const t = newCache[i];
+                if (deletedIds.has(t.id)) {
+                    newCache.splice(i, 1);
+                    continue;
+                }
+                const pendingEdit = pendingById.get(t.id);
+                if (pendingEdit && pendingEdit.mergedTask) {
+                    if (pendingEdit.mergedTask.status === 2) {
+                        newCache.splice(i, 1);
+                    } else {
+                        newCache[i] = { ...t, ...pendingEdit.mergedTask };
+                    }
+                }
+            }
+
             pendingQueue.forEach(pt => {
-                if (pt.tempId && pt.tempId.startsWith('temp_') && !newCache.find(n => n.id === pt.tempId)) {
+                if (pt.tempId && pt.tempId.startsWith('temp_') && pt.mergedTask?.status !== 2 && !deletedIds.has(pt.tempId) && !newCache.find(n => n.id === pt.tempId)) {
                     newCache.unshift(pt.mergedTask);
                 }
             });
@@ -4664,10 +4701,14 @@ const renderTaskCard = (task) => {
         metaHtmlExtras = `<span class="flex items-center px-2 py-0.5 rounded border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 text-[9px] font-bold uppercase tracking-wider ml-1" title="This event is mirrored from Google Calendar and cannot be edited."><i class="fa-solid fa-lock mr-1"></i> Read-Only</span>`;
     }
 
+    const isTempSyncing = String(task.id).startsWith('temp_');
+    const syncingBadge = isTempSyncing ? `<span class="temp-sync-badge flex items-center gap-1 text-[10px] font-semibold text-blue-500 dark:text-blue-400 ml-1" title="Syncing to cloud..."><i class="fa-solid fa-cloud-arrow-up animate-pulse"></i></span>` : '';
+
     let finalMetaHtml = '';
     if (dateIsPill) finalMetaHtml += dateBadgeHtml + '<span class="mr-2"></span>';
     finalMetaHtml += breadcrumbHtml;
     if (focusBadge) finalMetaHtml += focusBadge;
+    if (syncingBadge) finalMetaHtml += syncingBadge;
     finalMetaHtml += metaHtmlExtras;
 
     const starAction = task.priority >= 3 ? 0 : (task.priority === 0 ? 3 : 0);
@@ -6160,6 +6201,7 @@ window.openModal = (isEdit, taskId = null) => {
 
 window.completeTask = async (pid, tid, checkbox, event) => {
     if(event) event.stopPropagation();
+    tid = (window._tempIdMap && window._tempIdMap[tid]) ? window._tempIdMap[tid] : tid;
     
     // 1. Locate the task in either cache
     let task = taskCache.find(t => t.id === tid);
@@ -6279,7 +6321,8 @@ window.completeTask = async (pid, tid, checkbox, event) => {
         destination, 
         payload, 
         isEdit: true, 
-        mergedTask: task 
+        mergedTask: task,
+        queuedAt: Date.now()
     });
     
     localStorage.setItem('pendingTasks', JSON.stringify(filteredPending));

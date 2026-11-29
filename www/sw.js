@@ -1,6 +1,6 @@
 // Automatically grab the version from the registration URL (e.g., sw.js?v=1.2.0)
 const urlParams = new URL(self.location).searchParams;
-const LATEST_VERSION = urlParams.get('v') || "2.0.17";
+const LATEST_VERSION = urlParams.get('v') || "2.0.18";
 
 console.log(`[sw.js] 🟢 Booting up Service Worker v${LATEST_VERSION}`);
 
@@ -211,28 +211,54 @@ self.addEventListener('fetch', event => {
 
   event.respondWith((async () => {
     try {
-      // 2. STALE-WHILE-REVALIDATE: For local HTML/JS/CSS files (instant load + background refresh)
+      // 2. LOCAL ORIGIN REQUESTS
       if (url.origin === self.location.origin) {
         const cache = await caches.open(CACHE_NAME);
-        let cachedResponse = await cache.match(event.request, { ignoreSearch: true });
 
-        // Aggressive routing fallback for clean URLs (e.g. /tasktrackr -> /tasktrackr/index.html)
-        if (!cachedResponse) {
-          const basePath = url.pathname.replace(/\/$/, "");
-          const fallbackPaths = [basePath || '/', basePath + '/', basePath + '/index.html'];
-          for (const path of fallbackPaths) {
-            cachedResponse = await cache.match(path, { ignoreSearch: true });
-            if (cachedResponse) break;
+        const matchCached = async () => {
+          let cached = await cache.match(event.request, { ignoreSearch: true });
+          if (!cached) {
+            const basePath = url.pathname.replace(/\/$/, "");
+            const fallbackPaths = [basePath || '/', basePath + '/', basePath + '/index.html'];
+            for (const path of fallbackPaths) {
+              cached = await cache.match(path, { ignoreSearch: true });
+              if (cached) break;
+            }
           }
-        }
+          return cached;
+        };
 
-        const networkFetch = fetch(event.request).then(networkResponse => {
+        const isHtmlDocument =
+          event.request.mode === 'navigate' ||
+          event.request.destination === 'document' ||
+          url.pathname === '/' ||
+          url.pathname.endsWith('/') ||
+          url.pathname.endsWith('.html');
+
+        // Bypass browser HTTP cache (e.g. Firebase Hosting max-age=3600) so updates are actually fetched
+        const networkFetch = fetch(event.request, { cache: 'no-cache' }).then(networkResponse => {
           if (networkResponse && networkResponse.status === 200) {
             cache.put(event.request, networkResponse.clone());
           }
           return networkResponse;
         }).catch(() => null);
 
+        // 2a. NETWORK-FIRST FOR HTML PAGES (with 2.5s timeout fallback for slow/lie-fi connections)
+        if (isHtmlDocument) {
+          const cachedResponse = await matchCached();
+          if (cachedResponse) {
+            const timeoutFallback = new Promise(resolve => setTimeout(() => resolve(null), 2500));
+            const networkResponse = await Promise.race([networkFetch, timeoutFallback]);
+            if (networkResponse) return networkResponse;
+            event.waitUntil(networkFetch);
+            return cachedResponse;
+          }
+          const networkResponse = await networkFetch;
+          return networkResponse || new Response("Offline", { status: 408, statusText: "Offline" });
+        }
+
+        // 2b. STALE-WHILE-REVALIDATE FOR LOCAL JS/CSS/ASSETS: Instant load + background refresh
+        const cachedResponse = await matchCached();
         if (cachedResponse) {
           event.waitUntil(networkFetch);
           return cachedResponse;

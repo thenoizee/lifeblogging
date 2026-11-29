@@ -2,6 +2,17 @@
 
 export const changelogData = [
     {
+    version: "v17.22.0-alpha",
+    date: "2026-11-29",
+    changes: [
+        "In Service Worker & Caching (sw.js): Bumped LATEST_VERSION to 2.0.18 to purge stale lifeblogging-hub-2.0.17 caches (fixing HydrationTrackr staying on older cached builds), switched local HTML/navigation requests to Network-First with cache: 'no-cache' and a 2.5s timeout fallback to cache for slow/offline connections, and added cache: 'no-cache' to background asset revalidation.",
+        "In VidTrackr (Optimistic Logging & Next-Episode Auto-Advance): Updated logWatchToFirebase() and handleAction() to update RAM/session caches optimistically and run Firestore/Trakt writes in the background without blocking the UI loader, so marking an episode watched immediately opens the Next Episode auto-advance modal even while syncing in the background.",
+        "In TaskTrackr (Background Sync & Completion): Fixed race conditions when completing a task during background sync by resolving _tempIdMap IDs in completeTask(), preserving and remapping queued completions/edits in syncPendingTasks() with automatic follow-up sync, preventing fetchAllData() from resurrecting mid-sync completed/deleted tasks, and adding a subtle cloud-sync indicator on temp_ task cards.",
+        "In Loggr (Quick Log): Added a 1–5 'Socialness' quick log section at the end of Quick Log (logging to dailies/socialness) and added lightweight delegated click-highlight feedback across all Quick Log button groups.",
+        "In Landing Page (www/landing): Redesigned the new-user welcome page with dark-mode support and synced theme-color/PWA manifest metadata, a sticky glassmorphic navbar, an interactive multi-tab suite preview card, a 4-pillar modular app showcase, privacy/offline highlights, a 3-step onboarding flow, and an expandable FAQ accordion."
+    ]
+},
+    {
     version: "v17.21.0-alpha",
     date: "2026-11-28",
     changes: [
