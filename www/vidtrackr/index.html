@@ -3695,7 +3695,13 @@ let listsIn = [];
 
                     // Target specific IDs to prevent loading thousands of history documents into memory
                     const rawIds = [matchTraktId, matchTmdbId, compositeId, String(id)].filter(Boolean);
-                    const idsToCheck = [...new Set(rawIds)].slice(0, 10);
+                    const expandedIds = [];
+                    rawIds.forEach(val => {
+                        expandedIds.push(String(val));
+                        if (/^\d+$/.test(String(val))) expandedIds.push(Number(val));
+                    });
+                    const idsToCheck = [...new Set(expandedIds)].slice(0, 10);
+                    const stringIdsToCheck = idsToCheck.map(v => String(v));
                     
                     const items = [];
 
@@ -3707,7 +3713,7 @@ let listsIn = [];
                         const histTmdb = String(media.ids?.tmdb || media.id || '');
                         const histItemId = String(data.itemId || '');
 
-                        const isIdMatch = (histItemId && idsToCheck.includes(histItemId)) ||
+                        const isIdMatch = (histItemId && stringIdsToCheck.includes(histItemId)) ||
                                           (histTrakt && (histTrakt === matchTraktId || histTrakt === matchTmdbId)) ||
                                           (histTmdb && (histTmdb === matchTmdbId || histTmdb === matchTraktId));
 
@@ -3749,24 +3755,34 @@ let listsIn = [];
                         if (docKey) unifiedHistoryMap.set(docKey, d);
                     });
 
-                    // 2. Ingest latest Firestore documents only if initial history sync hasn't populated RAM yet
-                    if (!window._initialHistorySynced || unifiedHistoryMap.size === 0) {
-                        try {
-                            const q = query(collection(db, `users/${currentUser.uid}/history`), orderBy("watchedAt", "desc"), limit(200));
-                            const snap = await getDocs(q);
+                    // 2. Query Firestore directly for this specific item/show so older watches (>200 plays ago)
+                    // still load reliably on devices without a full local history cache
+                    try {
+                        const historyCol = collection(db, `users/${currentUser.uid}/history`);
+                        const targetedQueries = [];
+                        if (idsToCheck.length > 0) {
+                            targetedQueries.push(getDocs(query(historyCol, where('itemId', 'in', idsToCheck))));
+                        }
+                        if (type === 'episode' && currentShowTmdbId) {
+                            const showTmdbVals = /^\d+$/.test(currentShowTmdbId)
+                                ? [currentShowTmdbId, Number(currentShowTmdbId)]
+                                : [currentShowTmdbId];
+                            targetedQueries.push(getDocs(query(historyCol, where('media.show.ids.tmdb', 'in', showTmdbVals))));
+                        }
+                        if (!window._initialHistorySynced || unifiedHistoryMap.size === 0) {
+                            targetedQueries.push(getDocs(query(historyCol, orderBy("watchedAt", "desc"), limit(200))));
+                        }
+
+                        const snaps = await Promise.all(targetedQueries.map(p => p.catch(() => null)));
+                        snaps.forEach(snap => {
+                            if (!snap) return;
                             snap.forEach(docSnap => {
                                 const data = docSnap.data();
                                 unifiedHistoryMap.set(docSnap.id, { ...data, _docId: docSnap.id });
                             });
-
-                            // Keep local cache up-to-date with the combined data
-                            try {
-                                const mergedArr = Array.from(unifiedHistoryMap.values());
-                                localStorage.setItem(`vidtrackr_full_history_${currentUser.uid}`, JSON.stringify(mergedArr));
-                            } catch (e) {}
-                        } catch (e) {
-                            console.error("[Debug] Error querying Firestore in localHistoryFetch:", e);
-                        }
+                        });
+                    } catch (e) {
+                        console.error("[Debug] Error querying Firestore in localHistoryFetch:", e);
                     }
 
                     // 3. Process the merged list against the target item
@@ -3834,18 +3850,22 @@ let listsIn = [];
                             window.prefetchAdjacentEpisodes(resolvedShowId, epSeason, epNum, 0);
                         }
                         
-                        // PERFORMANCE FIX: Fetch TMDB API and Local Firebase History concurrently!
-                        const [fetchedShow, fetchedEp, localHistData] = await Promise.all([
+                        // Fetch TMDB show & episode first so localHistoryFetch has resolved showInfo, item, season & episode IDs
+                        const [fetchedShow, fetchedEp] = await Promise.all([
                             fetchTMDB(`/tv/${resolvedShowId}?append_to_response=external_ids,aggregate_credits,watch/providers`),
-                            fetchTMDB(tmdbEndpoint),
-                            localHistoryFetch()
+                            fetchTMDB(tmdbEndpoint)
                         ]);
                         showInfo = fetchedShow;
                         item = fetchedEp;
-                        history = localHistData;
                         showPeople = { cast: showInfo.aggregate_credits?.cast || showInfo.credits?.cast || [] };
                         showInfo.title = showInfo.name;
-                        showInfo.ids = { tmdb: resolvedShowId, trakt: resolvedShowId, imdb: showInfo.external_ids?.imdb_id }; 
+                        showInfo.ids = { tmdb: resolvedShowId, trakt: resolvedShowId, imdb: showInfo.external_ids?.imdb_id };
+                        if (item) {
+                            item.ids = { trakt: id, tmdb: item.id || tmdbId, imdb: item.imdb_id || item.external_ids?.imdb_id };
+                            item.season = item.season_number;
+                            item.number = item.episode_number;
+                        }
+                        history = await localHistoryFetch();
                     } else {
                         // Add watch/providers to append_to_response to fetch 'Where to Watch' data alongside movie/show info
                         // TV Shows require aggregate_credits to get the full series main cast rather than just the pilot cast
@@ -5055,10 +5075,25 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                         localStorage.setItem(`${histCacheKey}_time`, Date.now().toString());
                                     }
                                     const tmdbShowId = item.ids?.tmdb || id;
-                                    seasonHistory = fullHist.filter(h => {
+                                    const showTmdbVals = /^\d+$/.test(String(tmdbShowId))
+                                        ? [String(tmdbShowId), Number(tmdbShowId)]
+                                        : [String(tmdbShowId)];
+                                    const showSnap = await getDocs(query(
+                                        collection(db, `users/${currentUser.uid}/history`),
+                                        where('media.show.ids.tmdb', 'in', showTmdbVals)
+                                    )).catch(() => null);
+                                    const mergedShowHist = new Map();
+                                    fullHist.forEach((h, idx) => {
+                                        const k = h._docId || `${h.itemId || idx}_${h.watchedAt || h.loggedAt || ''}`;
+                                        mergedShowHist.set(k, h);
+                                    });
+                                    if (showSnap) {
+                                        showSnap.forEach(d => mergedShowHist.set(d.id, { ...d.data(), _docId: d.id }));
+                                    }
+                                    seasonHistory = Array.from(mergedShowHist.values()).filter(h => {
                                         if (h.type !== 'episode' || !h.media) return false;
                                         const hShowTmdb = String(h.media.show?.ids?.tmdb || h.media.ids?.show_tmdb || '');
-                                        const hSeason = h.media.season || h.media.season_number;
+                                        const hSeason = h.media.season !== undefined ? h.media.season : h.media.season_number;
                                         return hShowTmdb === String(tmdbShowId) && String(hSeason) === String(seasonNum);
                                     });
                                 } catch(e) {}

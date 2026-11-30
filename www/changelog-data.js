@@ -2,6 +2,17 @@
 
 export const changelogData = [
     {
+    version: "v17.24.0-alpha",
+    date: "2026-11-30",
+    changes: [
+        "In VidTrackr (Episode History Loading): Fixed past watches not loading on episode detail pages (and show season views) on devices without a full local history cache while ratings still appeared; resolved showInfo and item IDs before running localHistoryFetch() and added targeted Firestore queries (itemId and media.show.ids.tmdb) in localHistoryFetch() and loadEpisodes() so watches older than the initial 200-item snapshot load reliably.",
+        "In FoodTrackr (Sticky Summary): Fixed the Today's Summary date navigator card overlapping the top SharedNav header by lowering its z-index from z-40 to z-20 and offsetting its sticky position to top-[72px] md:top-[84px].",
+        "In SharedNav (Toasts & Account Settings): Fixed long toast messages truncating by switching showToast() from truncate/w-max/rounded-full to break-words/w-fit max-w-full/rounded-2xl; moved Account Settings out of the Utilities grid into the Hub header and a dedicated #nav-account-btn icon in the SharedNav bar.",
+        "In Hub & App Categorisation (index.html & SharedNav): Moved NoteTrackr from Daily & Tracking to Utilities, moved LightManagr from Utilities to Management, and updated SharedNav's hubApps/hubTools lists and grid-cols-8 tools layout.",
+        "In Utility Apps Banner Style (SharedNav & Utilities): Added isUtility mode to AppNavigation matching NoteTrackr's minimal header (Back-to-Hub arrow, tinted icon badge, app title, optional tabs, Account Settings link, and theme toggle) and applied it across Work, LabelGenerator, PDF Tools, Converter, Palette Generator, IconGenerator, and Time Tool (with sw.js bumped to 2.0.20)."
+    ]
+},
+    {
     version: "v17.23.0-alpha",
     date: "2026-11-29",
     changes: [

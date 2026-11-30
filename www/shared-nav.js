@@ -44,6 +44,7 @@ export class AppNavigation {
         this.version = APP_VERSION || config.version || '';
         this.search = config.search || null; 
         this.onThemeChange = config.onThemeChange || null;
+        this.isUtility = Boolean(config.isUtility);
         
         this.notifications = []; 
         this.unreadCount = 0;
@@ -62,7 +63,6 @@ export class AppNavigation {
             { name: 'Podcast', url: '/podtrackr', icon: 'fa-podcast', color: 'bg-purple-600' },
             { name: 'Logger', url: '/log', icon: 'fa-pen-to-square', color: 'bg-green-600' },
             { name: 'Journal', url: '/journaltrackr', icon: 'fa-newspaper', color: 'bg-purple-500' },
-            { name: 'Note', url: '/notetrackr', icon: 'fa-pen-nib', color: 'bg-amber-500' },
             { name: 'Analyser', url: '/analyser', icon: 'fa-chart-line', color: 'bg-indigo-600' },
             { name: 'Hydration', url: '/hydrationtrackr', icon: 'fa-droplet', color: 'bg-cyan-600' },
             { name: 'Vehicle', url: '/vehiclemanagr', icon: 'fa-car-tunnel', color: 'bg-zinc-600' },
@@ -70,10 +70,11 @@ export class AppNavigation {
             { name: 'Pet', url: '/petmanagr', icon: 'fa-paw', color: 'bg-indigo-600' },
             { name: 'Plant', url: '/planttrackr', icon: 'fa-leaf', color: 'bg-green-600' },
             { name: 'Money', url: '/moneymanagr', icon: 'fa-piggy-bank', color: 'bg-blue-500' },
+            { name: 'LightManagr', url: '/lightmanagr', icon: 'fa-lightbulb', color: 'bg-yellow-500' },
         ];
 
         this.hubTools = [
-            { name: 'Account', url: '/account', icon: 'fa-user-gear', color: 'bg-gray-600' },
+            { name: 'Note', url: '/notetrackr', icon: 'fa-pen-nib', color: 'bg-amber-500' },
             { name: 'Text Generator', url: '/work', icon: 'fa-envelope-open-text', color: 'bg-fuchsia-600' },
             { name: 'Label Generator', url: '/labelgenerator', icon: 'fa-print', color: 'bg-lime-600' },
             { name: 'PDF Tools', url: '/pdftools', icon: 'fa-file-pdf', color: 'bg-rose-600' },
@@ -81,7 +82,6 @@ export class AppNavigation {
             { name: 'Converter', url: '/converter', icon: 'fa-exchange-alt', color: 'bg-amber-600' },
             { name: 'Palette Generator', url: '/palette', icon: 'fa-palette', color: 'bg-emerald-600' },
             { name: 'Icon Generator', url: '/icongenerator', icon: 'fa-box', color: 'bg-pink-400' },
-            { name: 'LightManagr', url: '/lightmanagr', icon: 'fa-lightbulb', color: 'bg-yellow-500' },
         ];
 
         // Store media query for system theme listener
@@ -367,7 +367,7 @@ export class AppNavigation {
             container.id = 'global-toast-container';
             // Pinned to the bottom on mobile (above h-16 nav if tabs exist) and top on iPad/desktop
             const mobileBottomClass = this.tabs.length ? 'bottom-24' : 'bottom-6';
-            container.className = `fixed ${mobileBottomClass} md:bottom-auto md:top-20 left-1/2 -translate-x-1/2 z-[999999] flex flex-col items-center gap-3 pointer-events-none w-full max-w-[90vw] md:max-w-md`;
+            container.className = `fixed ${mobileBottomClass} md:bottom-auto md:top-20 left-1/2 -translate-x-1/2 z-[999999] flex flex-col items-center gap-3 pointer-events-none w-full max-w-[90vw] md:max-w-lg`;
             document.body.appendChild(container);
         }
 
@@ -379,11 +379,11 @@ export class AppNavigation {
         
         // Smart Layout: Wide with button on right, or snug and perfectly centered without button
         const layoutClasses = options.action 
-            ? 'w-full flex items-center justify-between pl-4 pr-1.5 py-1.5' 
-            : 'w-max flex items-center justify-center px-5 py-3';
+            ? 'w-full flex items-center justify-between pl-4 pr-2 py-2' 
+            : 'w-fit max-w-full flex items-center justify-center px-5 py-3';
 
         // Using scale for a smooth pop-in animation instead of translate-y which causes direction visual bugs on bottom positioning
-        toast.className = `pointer-events-auto relative overflow-hidden bg-gray-900/95 dark:bg-gray-800/95 border border-gray-700/50 rounded-full shadow-[0_8px_30px_rgb(0,0,0,0.2)] text-white transform transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] opacity-0 scale-90 ${layoutClasses}`;
+        toast.className = `pointer-events-auto relative overflow-hidden bg-gray-900/95 dark:bg-gray-800/95 border border-gray-700/50 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.2)] text-white transform transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] opacity-0 scale-90 ${layoutClasses}`;
 
         let actionHtml = '';
         if (options.action) {
@@ -395,9 +395,9 @@ export class AppNavigation {
         }
 
         toast.innerHTML = `
-            <div class="flex items-center gap-2.5 ${options.action ? 'flex-grow min-w-0' : 'justify-center'}">
+            <div class="flex items-center gap-2.5 min-w-0 ${options.action ? 'flex-grow' : 'justify-center'}">
                 <i class="fa-solid ${iconClass} text-[14px] shrink-0"></i>
-                <span class="text-[13px] font-medium tracking-wide truncate ${options.action ? 'text-left' : 'text-center'}">${escapeHtml(message)}</span>
+                <span class="text-[13px] font-medium tracking-wide leading-snug break-words ${options.action ? 'text-left' : 'text-center'}">${escapeHtml(message)}</span>
             </div>
             ${actionHtml}
             <div class="absolute bottom-0 left-0 w-full h-[2px] bg-white/5">
@@ -723,7 +723,47 @@ export class AppNavigation {
         const userName = this.userEmail === 'Guest' ? 'Guest' : this.userEmail.split('@')[0];
         const avatarTitle = `${greeting}, ${userName}!`;
 
-        const headerHtml = `
+        let headerHtml = '';
+        if (this.isUtility) {
+            headerHtml = `
+        <header class="sticky top-0 w-full bg-white/95 dark:bg-gray-900/95 backdrop-blur-sm border-b border-gray-200 dark:border-gray-800 shrink-0 transition-colors duration-300 md:mb-6" style="position: sticky; top: 0; z-index: 40; isolation: isolate; ${nativeHeaderStyle}">
+            <div class="w-full max-w-[1600px] mx-auto px-4 py-3 flex items-center justify-between gap-2 sm:gap-4">
+                <div class="flex items-center gap-2 md:gap-4 min-w-0">
+                    <a href="/" class="w-8 h-8 flex items-center justify-center rounded-full text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-800 hover:text-${this.themeColor}-500 transition-colors shrink-0" title="Back to Hub">
+                        <i class="fa-solid fa-arrow-left"></i>
+                    </a>
+                    <div class="flex items-center gap-2 min-w-0">
+                        <div class="w-8 h-8 rounded-lg bg-${this.themeColor}-100 dark:bg-${this.themeColor}-900/30 flex items-center justify-center text-${this.themeColor}-600 dark:text-${this.themeColor}-400 shrink-0">
+                            <i class="fa-solid ${this.appIcon}"></i>
+                        </div>
+                        <h1 class="font-bold text-lg tracking-tight text-gray-900 dark:text-gray-100 truncate hidden sm:block">${this.appName}</h1>
+                    </div>
+                </div>
+
+                ${this.tabs.length ? `
+                <nav class="hidden md:flex items-center gap-0.5 lg:gap-1 bg-gray-100/80 shadow-inner dark:bg-gray-800/70 p-1 rounded-lg border border-${this.themeColor}-100 dark:border-gray-700/50 overflow-x-auto hide-scroll min-w-0 max-w-full">
+                    ${this.tabs.map(tab => `
+                        <button class="nav-tab-btn px-2 lg:px-3 xl:px-4 py-1.5 rounded-md text-[11px] lg:text-xs xl:text-sm font-semibold text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 transition-all duration-300 ease-in-out whitespace-nowrap shrink-0" data-tab="${tab.id}">
+                            <i class="fa-solid ${tab.icon} mr-1 lg:mr-1.5"></i>${tab.label}
+                        </button>
+                    `).join('')}
+                </nav>
+                ` : ''}
+
+                <div class="flex items-center gap-2 shrink-0">
+                    <a href="/account" id="nav-account-btn" class="w-8 h-8 shrink-0 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:text-${this.themeColor}-600 dark:hover:text-${this.themeColor}-400 flex items-center justify-center transition-colors" title="Account Settings">
+                        <i class="fa-solid fa-user-gear text-xs"></i>
+                    </a>
+                    <button id="nav-theme-toggle" class="w-8 h-8 shrink-0 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:text-${this.themeColor}-600 dark:hover:text-${this.themeColor}-400 flex items-center justify-center transition-all duration-500 ease-in-out" title="Toggle Theme">
+                        <i id="theme-icon-moon" class="fas fa-moon"></i>
+                        <i id="theme-icon-sun" class="fas fa-sun" style="display: none;"></i>
+                    </button>
+                </div>
+            </div>
+        </header>
+            `;
+        } else {
+        headerHtml = `
 <div id="nav-notifications-modal" class="hidden fixed inset-0 z-[2147483647] bg-gray-800/40 dark:bg-gray-900/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 sm:p-6 transition-opacity duration-300 opacity-0">
     <div class="w-full max-w-3xl max-h-[85vh] flex flex-col bg-white dark:bg-gray-800 shadow-2xl rounded-2xl overflow-hidden">
         <div class="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/80">
@@ -776,7 +816,7 @@ export class AppNavigation {
                                 </div>
 
                                 <div class="border-t border-gray-100 dark:border-gray-700 pt-2">
-                                    <div class="grid grid-cols-9 gap-1 justify-items-center">
+                                    <div class="grid grid-cols-8 gap-1 justify-items-center">
                                         ${this.hubTools.map(tool => `
                                         <a href="${formatUrl(tool.url)}" class="${tool.color} text-white w-6 h-6 rounded-full flex items-center justify-center hover:opacity-80 transition-opacity" title="${tool.name}">
                                             <i class="fa-solid ${tool.icon} text-[10px]"></i>
@@ -839,6 +879,10 @@ export class AppNavigation {
                                 ${cachedAvatar ? cachedAvatar : userInitial}
                             </a>
 
+                            <a href="/account" id="nav-account-btn" class="w-8 h-8 shrink-0 rounded-full bg-gray-100 dark:bg-gray-900/50 text-gray-500 dark:text-gray-400 hover:text-${this.themeColor}-600 dark:hover:text-${this.themeColor}-400 flex items-center justify-center transition-colors" title="Account Settings">
+                                <i class="fa-solid fa-user-gear text-xs"></i>
+                            </a>
+
                             <button id="nav-cmd-btn" class="w-8 h-8 shrink-0 rounded-full bg-gray-100 dark:bg-gray-900/50 text-gray-500 dark:text-gray-400 hover:text-${this.themeColor}-600 dark:hover:text-${this.themeColor}-400 flex items-center justify-center transition-colors" title="Quick Menu (Cmd/Ctrl + K)">
                                 <i class="fa-solid fa-bolt text-xs"></i>
                             </button>
@@ -867,6 +911,7 @@ export class AppNavigation {
             </div>
         </header>
         `;
+        }
 
         const existingHeader = document.querySelector('header');
         if (existingHeader) existingHeader.remove();
