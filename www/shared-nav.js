@@ -844,7 +844,7 @@ export class AppNavigation {
                         `).join('')}
                     </nav>
 
-                    <div class="flex items-center gap-1 sm:gap-1.5 lg:gap-2 shrink-0 min-w-0 justify-end">
+                    <div class="flex items-center gap-1 sm:gap-1.5 lg:gap-2 shrink min-w-0 justify-end">
                             ${this.search ? `
                             <div class="hidden sm:block relative mx-0.5 lg:mx-1 shrink min-w-0">
                                  <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-[10px] md:text-xs pointer-events-none"></i>

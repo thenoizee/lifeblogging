@@ -9,14 +9,14 @@ function ensureDialogModal() {
 
     modal = document.createElement('div');
     modal.id = 'shared-app-dialog-modal';
-    modal.className = 'fixed inset-0 bg-black/65 hidden items-end md:items-center justify-center p-0 md:p-4';
+    modal.className = 'app-modal-backdrop hidden';
     modal.style.zIndex = '2147483647';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'shared-dialog-title');
 
     modal.innerHTML = `
-        <div id="shared-dialog-panel" class="bg-white dark:bg-gray-800 rounded-t-2xl md:rounded-2xl shadow-2xl w-full md:max-w-md p-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] md:pb-5 border-t md:border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100">
+        <div id="shared-dialog-panel" class="app-modal-panel md:max-w-md md:p-5 md:pb-5">
             <div class="flex items-start gap-3 mb-3">
                 <div id="shared-dialog-icon-wrap" class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400">
                     <i id="shared-dialog-icon" class="fa-solid fa-circle-question text-base"></i>

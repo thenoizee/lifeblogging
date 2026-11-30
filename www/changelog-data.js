@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v17.25.0-alpha",
+    date: "2026-11-30",
+    changes: [
+        "In Suite-Wide Modals (src/input.css, shared-dialog.js & 23 Apps): Added unified modal component classes (.app-modal-backdrop, .app-modal-panel, .app-modal-header, .app-modal-title, .app-modal-close) with a consistent dimmed blurred backdrop (bg-black/65 backdrop-blur-sm), mobile bottom-sheet -> desktop centered layout, safe-area bottom padding, and 1rem rounded corners; migrated Tailwind modals across BookTrackr, Dailies, HydrationTrackr, LightManagr, Loggr, NoteTrackr, Palette, PDF Tools, PetManagr, PodTrackr, Public Recipes, RecipeManagr, RouteTrackr, TaskTrackr, VehicleManagr, VidTrackr, WarrantyTrackr, and Work, and aligned custom-CSS modals in Analyser, FoodTrackr, HealthManagr, MoneyManagr, and PlantTrackr.",
+        "In Suite-Wide Typography, Page Spacing & Cards (src/input.css & Apps): Added global font-sans antialiased base styling plus .app-page (consistent max-w-7xl container, horizontal padding, and mobile bottom-nav clearance) and .app-card primitives, applying them across BookTrackr, Converter, Palette, PlantTrackr, PodTrackr, VidTrackr, and WarrantyTrackr and aligning card corner radii (with sw.js bumped to 2.0.21).",
+        "In VidTrackr & SharedNav (Mobile Header Overflow): Removed els.searchContainer.classList.remove('hidden') in VidTrackr so #search-container keeps its hidden sm:block responsive visibility on mobile instead of rendering alongside #mobile-search-toggle, and changed SharedNav's right header container from shrink-0 to shrink min-w-0 to prevent horizontal overflow on narrow viewports."
+    ]
+},
+    {
     version: "v17.24.0-alpha",
     date: "2026-11-30",
     changes: [
