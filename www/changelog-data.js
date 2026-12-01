@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v17.26.0-alpha",
+    date: "2026-12-01",
+    changes: [
+        "In Suite-Wide Design Tokens & Theming (src/input.css, SharedNav & 31 Pages): Added canonical :root and .dark/.dark-mode CSS custom properties (--bg-color #f3f4f6/#111827, --card-bg #ffffff/#1f2937, --input-bg #f9fafb/#374151, --text-primary, --text-secondary, --border-color, --primary, --primary-hover, --primary-rgb) plus unified base body typography and focus rings; wired SharedNav.injectGlobalStyles() to set --primary/--primary-hover/--primary-rgb dynamically from each app's themeColor; updated SharedNav.applyTheme() to sync documentElement.style.backgroundColor and theme-color (#111827 / #f3f4f6); standardized early theme-init scripts (with themeAuto support), Inter font loading, and <body> surface classes across 31 active pages, removed duplicate scrollbar CSS, and cleaned up conflicting :root/html.dark overrides in RecipeManagr style.css.",
+        "In Suite-Wide Headings, Crisp Cards & Modals (src/input.css & 29 Apps): Added .app-heading, .app-subheading, .app-section-title, .app-card-interactive, .app-input/.app-select/.app-textarea, .app-btn/.app-btn-primary/.app-btn-secondary/.app-btn-danger/.app-btn-ghost, and .app-badge; normalized <h1> page titles to .app-heading and 260+ <h2> section headings to .app-section-title; replaced 200+ diffuse shadow-lg/xl/2xl classes and heavy custom box-shadows/non-modal backdrop-blur rules with crisp shadow-sm + border-gray-200/dark:border-gray-700; unified 38 rounded-3xl and 17 rounded-lg/xl padded section cards to rounded-2xl; and aligned custom modal CSS in Analyser, FoodTrackr, HealthManagr, MoneyManagr, and PlantTrackr with .app-modal-backdrop and .app-modal-panel.",
+        "In Suite-Wide Form Controls, Buttons & Page Containers (30 Apps & sw.js): Standardized form inputs, selects, textareas, and padded action buttons to rounded-xl with unified --primary focus rings; aligned main container padding (px-4 sm:px-6 py-5 md:py-8 pb-24 md:pb-10) in Account, Changelog, and MoneyManagr; rebuilt minified output.css; and bumped version.js to v17.26.0-alpha and sw.js LATEST_VERSION to 2.0.22."
+    ]
+},
+    {
     version: "v17.25.0-alpha",
     date: "2026-11-30",
     changes: [

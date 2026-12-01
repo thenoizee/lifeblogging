@@ -601,7 +601,7 @@ export class AppNavigation {
         const styleId = 'shared-nav-styles';
         if (document.getElementById(styleId)) return;
 
-        // Map Tailwind color names to RGB values for the dynamic radial gradient
+        // Map Tailwind color names to RGB and hex values for dynamic gradients & --primary tokens
         const rgbMap = {
             slate: '100, 116, 139', lime: '132, 204, 22', orange: '249, 115, 22',
             teal: '20, 184, 166', blue: '59, 130, 246', red: '239, 68, 68',
@@ -610,7 +610,19 @@ export class AppNavigation {
             zinc: '113, 113, 122', emerald: '16, 185, 129', fuchsia: '217, 70, 239',
             rose: '244, 63, 94', sky: '14, 165, 233', yellow: '234, 179, 8'
         };
+        const hexMap = {
+            slate: ['#475569', '#334155'], lime: ['#65a30d', '#4d7c0f'], orange: ['#ea580c', '#c2410c'],
+            teal: ['#0d9488', '#0f766e'], blue: ['#2563eb', '#1d4ed8'], red: ['#dc2626', '#b91c1c'],
+            amber: ['#d97706', '#b45309'], pink: ['#db2777', '#be185d'], purple: ['#9333ea', '#7e22ce'],
+            green: ['#16a34a', '#15803d'], indigo: ['#4f46e5', '#4338ca'], cyan: ['#0891b2', '#0e7490'],
+            zinc: ['#52525b', '#3f3f46'], emerald: ['#059669', '#047857'], fuchsia: ['#c026d3', '#a21caf'],
+            rose: ['#e11d48', '#be123c'], sky: ['#0284c7', '#0369a1'], yellow: ['#ca8a04', '#a16207']
+        };
         const rgb = rgbMap[this.themeColor] || '99, 102, 241'; // Fallback to indigo
+        const [primaryHex, primaryHoverHex] = hexMap[this.themeColor] || ['#4f46e5', '#4338ca'];
+        document.documentElement.style.setProperty('--primary', primaryHex);
+        document.documentElement.style.setProperty('--primary-hover', primaryHoverHex);
+        document.documentElement.style.setProperty('--primary-rgb', rgb);
 
         const style = document.createElement('style');
         style.id = styleId;
@@ -946,10 +958,12 @@ export class AppNavigation {
             document.documentElement.classList.add('dark');
             document.documentElement.classList.remove('light');
             document.documentElement.style.colorScheme = 'dark';
+            document.documentElement.style.backgroundColor = '#111827';
         } else {
             document.documentElement.classList.remove('dark');
             document.documentElement.classList.add('light');
             document.documentElement.style.colorScheme = 'light';
+            document.documentElement.style.backgroundColor = '#f3f4f6';
         }
         localStorage.setItem('theme', isDark ? 'dark' : 'light');
 
@@ -959,7 +973,7 @@ export class AppNavigation {
             themeMeta.name = 'theme-color';
             document.head.appendChild(themeMeta);
         }
-        themeMeta.setAttribute('content', isDark ? '#111827' : '#f9fafb');
+        themeMeta.setAttribute('content', isDark ? '#111827' : '#f3f4f6');
 
         const moon = document.getElementById('theme-icon-moon');
         const sun = document.getElementById('theme-icon-sun');
