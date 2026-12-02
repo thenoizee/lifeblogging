@@ -316,7 +316,7 @@ body {
         }
     </script>
 </head>
-<body class="antialiased flex flex-col min-h-screen">
+<body class="antialiased flex flex-col h-[100dvh] overflow-hidden">
 <div id="app-loader" class="fixed inset-0 flex flex-col items-center justify-center bg-[var(--bg)] z-[100000] transition-opacity duration-500">
     <i class="fa-solid fa-check-double fa-bounce text-6xl text-blue-500 mb-6"></i>
     <p class="text-xl font-bold opacity-80 animate-pulse text-[var(--text)]">Syncing Tasks...</p>
@@ -4308,18 +4308,8 @@ window.toggleRepeatOptions = () => {
                     showToast('Moved to Inbox');
                 } catch(e) { showToast('Error moving task', 'error'); fetchAllData(); }
             } else if (action.startsWith('priority-')) {
-                const newP = parseInt(action.split('-')[1]);
-                task.priority = newP;
-                renderApp();
-                try {
-                    // [FIX] Full Payload
-                    const payload = formatTaskPayload(task);
-                    if (task.source === 'google' || task.kind === 'google') {
-                        // Google Tasks doesn't natively map priority, so we only update local state
-                    } else {
-                        await api(`/task/${taskId}`, 'POST', payload);
-                    }
-                } catch(e) { showToast('Error updating priority', 'error'); fetchAllData(); }
+                const newP = parseInt(action.split('-')[1], 10) || 0;
+                await window.toggleTaskPriority(taskId, newP);
             } else if (action === 'hide' || action === 'unhide') {
                 task.hidden = (action === 'hide');
                 renderApp();
@@ -4496,26 +4486,60 @@ window.toggleRepeatOptions = () => {
             }
         };
 
+        window.renderSidePanelPriority = (task) => {
+            const pCont = document.getElementById('sp-priority-container');
+            if (!pCont || !task) return;
+            const pVal = Number(task.priority || 0);
+            const isRO = task.source === 'google_calendar' || task.kind === 'google_calendar';
+            if (isRO) {
+                if (pVal === 5) pCont.innerHTML = '<span class="text-red-500 font-bold"><i class="fa-solid fa-flag"></i> High</span>';
+                else if (pVal === 3) pCont.innerHTML = '<span class="text-yellow-500 font-bold"><i class="fa-solid fa-flag"></i> Medium</span>';
+                else if (pVal === 1) pCont.innerHTML = '<span class="text-blue-500 font-bold"><i class="fa-solid fa-flag"></i> Low</span>';
+                else pCont.textContent = 'None';
+                return;
+            }
+            const opts = [
+                { val: 0, label: 'None', active: 'bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-100 border-gray-400' },
+                { val: 1, label: 'Low', active: 'bg-blue-500/15 text-blue-500 border-blue-500/40' },
+                { val: 3, label: 'Med', active: 'bg-yellow-500/15 text-yellow-500 border-yellow-500/40' },
+                { val: 5, label: 'High', active: 'bg-red-500/15 text-red-500 border-red-500/40' }
+            ];
+            pCont.innerHTML = `<div class="inline-flex items-center justify-end gap-1 flex-wrap">${opts.map(o => {
+                const isActive = pVal === o.val;
+                return `<button type="button" onclick="window.toggleTaskPriority('${task.id}', ${o.val})" class="px-2 py-0.5 rounded-lg text-[11px] font-bold border transition ${isActive ? o.active : 'border-transparent text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800'}">${o.label}</button>`;
+            }).join('')}</div>`;
+        };
+
         window.toggleTaskPriority = async (taskId, newPriority) => {
-            const task = taskCache.find(t => t.id === taskId);
+            const task = taskCache.find(t => t.id === taskId) || historyCache.find(t => t.id === taskId);
             if (!task) return;
-            window.logTaskAudit(task, 'Toggled Importance', task.priority, newPriority);
-            const oldP = task.priority;
-            task.priority = newPriority;
+            const parsedP = parseInt(newPriority, 10) || 0;
+            window.logTaskAudit(task, 'Toggled Importance', task.priority, parsedP);
+            const oldP = Number(task.priority || 0);
+            task.priority = parsedP;
             window.updateTaskCardDOM(taskId);
+            if (typeof sidePanelTaskId !== 'undefined' && sidePanelTaskId === taskId) {
+                window.renderSidePanelPriority(task);
+            }
+            if (currentState.view === 'kanban' || currentState.view === 'eisenhower' || currentState.sortMode === 'priority') {
+                renderApp();
+            }
             try {
-                if (auth.currentUser && task.source === 'local') {
-                    await setDoc(doc(db, 'users', auth.currentUser.uid, 'local_tasks', task.id), { priority: newPriority, updated: new Date() }, { merge: true });
+                const isLocalTask = task.source === 'local' || (task.projectId && String(task.projectId).startsWith('local_proj_')) || (projectMap[task.projectId] && projectMap[task.projectId].kind === 'local_list');
+                if (auth.currentUser && isLocalTask) {
+                    await setDoc(doc(db, 'users', auth.currentUser.uid, 'local_tasks', task.id), { priority: parsedP, updated: new Date() }, { merge: true });
                 } else if (task.source === 'google' || task.kind === 'google' || task.source === 'google_calendar' || task.kind === 'google_calendar') {
                     // Google Tasks / Calendar don't natively map TickTick priority levels, omit API call
                 } else {
-                    // [FIX] Convert to full payload so the API doesn't strip the task title to 'Unknown'
                     const payload = formatTaskPayload(task);
                     await api(`/task/${taskId}`, 'POST', payload);
                 }
             } catch(e) {
                 task.priority = oldP;
                 window.updateTaskCardDOM(taskId);
+                if (typeof sidePanelTaskId !== 'undefined' && sidePanelTaskId === taskId) {
+                    window.renderSidePanelPriority(task);
+                }
                 showToast('Failed to update priority', 'error');
             }
         };
@@ -4708,10 +4732,11 @@ const renderTaskCard = (task) => {
     if (syncingBadge) finalMetaHtml += syncingBadge;
     finalMetaHtml += metaHtmlExtras;
 
-    const starAction = task.priority >= 3 ? 0 : (task.priority === 0 ? 3 : 0);
-    const starClass = task.priority === 5 ? 'text-red-500 drop-shadow-sm' : (task.priority === 3 ? 'text-yellow-500 drop-shadow-sm' : 'text-gray-300 dark:text-gray-600 opacity-0 group-hover:opacity-100 hover:text-yellow-500');
-    const starIconType = task.priority >= 3 ? 'fa-solid' : 'fa-regular';
-    const starIconHtml = isReadOnly ? '' : `<div class="absolute right-4 top-4 cursor-pointer z-20 transition-all hover:scale-110" onclick="event.stopPropagation(); window.toggleTaskPriority('${task.id}',${starAction})" title="Toggle Importance"><i class="${starIconType} fa-star ${starClass} text-lg"></i></div>`;
+    const pVal = Number(task.priority || 0);
+    const starAction = pVal >= 3 ? 0 : 3;
+    const starClass = pVal === 5 ? 'text-red-500 drop-shadow-sm' : (pVal === 3 ? 'text-yellow-500 drop-shadow-sm' : (pVal === 1 ? 'text-blue-400 opacity-80 hover:text-yellow-500' : 'text-gray-300 dark:text-gray-600 opacity-40 sm:opacity-0 sm:group-hover:opacity-100 hover:text-yellow-500'));
+    const starIconType = pVal >= 3 ? 'fa-solid' : 'fa-regular';
+    const starIconHtml = isReadOnly ? '' : `<div class="absolute right-4 top-4 cursor-pointer z-20 transition-all hover:scale-110 p-1 -m-1" onclick="event.stopPropagation(); window.toggleTaskPriority('${task.id}',${starAction})" title="Toggle Importance"><i class="${starIconType} fa-star ${starClass} text-lg"></i></div>`;
 
     const clickHandler = `window.handleCardClick(event, '${task.id}',${!!task.isHistory})`; 
 
@@ -6944,11 +6969,7 @@ const renderKanban = (tasks) => {
             spSource.innerHTML = `<i class="${srcCfg.icon}" style="color: ${srcCfg.color}"></i> ${srcCfg.label}`;
 
             // Priority
-            const pCont = document.getElementById('sp-priority-container'); 
-            if(task.priority == 5) pCont.innerHTML = '<span class="text-red-500 font-bold"><i class="fa-solid fa-flag"></i> High</span>'; 
-            else if(task.priority == 3) pCont.innerHTML = '<span class="text-yellow-500 font-bold"><i class="fa-solid fa-flag"></i> Medium</span>'; 
-            else if(task.priority == 1) pCont.innerHTML = '<span class="text-blue-500 font-bold"><i class="fa-solid fa-flag"></i> Low</span>'; 
-            else pCont.textContent = "None"; 
+            window.renderSidePanelPriority(task);
 
             // Tags
             document.getElementById('sp-tags-container').innerHTML = (task.tags||[]).map(t => `<span class="bg-gray-700/50 text-gray-300 px-2 py-1 rounded-md text-xs border border-gray-600">#${t}</span>`).join(''); 

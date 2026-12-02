@@ -624,14 +624,30 @@ export class AppNavigation {
         document.documentElement.style.setProperty('--primary-hover', primaryHoverHex);
         document.documentElement.style.setProperty('--primary-rgb', rgb);
 
+        const savedFont = localStorage.getItem('appFont') || 'Neue Frutiger World';
+        const fontStack = savedFont === 'system'
+            ? "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+            : `'${savedFont}', 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+
         const style = document.createElement('style');
         style.id = styleId;
         style.textContent = `
             /* Dynamic App-Specific Background Gradient (Stretches with content) */
             body {
+                font-family: ${fontStack} !important;
                 background-image: radial-gradient(ellipse at top, rgba(${rgb}, 0.03) 0%, transparent 80%);
                 background-repeat: no-repeat;
                 /* background-attachment: fixed removed so it scales with document height */
+            }
+            button, input, select, textarea {
+                font-family: inherit;
+            }
+            body:has(.modal:not(.hidden):not([style*="display: none"])),
+            body:has(.app-modal-backdrop:not(.hidden):not([style*="display: none"])) {
+                overflow: hidden !important;
+            }
+            .modal-content, .app-modal-panel {
+                overscroll-behavior: contain;
             }
             .dark body, body.dark-mode {
                 background-image: radial-gradient(ellipse at top, rgba(${rgb}, 0.08) 0%, transparent 80%);

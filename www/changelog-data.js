@@ -2,6 +2,16 @@
 
 export const changelogData = [
     {
+    version: "v17.27.0-alpha",
+    date: "2026-12-02",
+    changes: [
+        "In Suite-Wide Typography, Font Settings & Viewport Fit (SharedNav, Account, src/input.css, tailwind.config.js): Set Neue Frutiger World as the primary font across the suite (with Inter and system-ui fallbacks) and added an App Font selector (Neue Frutiger World, Inter, System UI) in Account -> Appearance backed by localStorage; added global modal scroll-locking (body:has(...)) with overscroll-behavior: contain so only open modals scroll; tightened .app-page spacing; and converted Account, RouteTrackr, and TaskTrackr to h-[100dvh] single-viewport layouts with balanced multi-column grids and fixed tab switching in Account.",
+        "In RouteTrackr (Offline Map Downloads, Exports & Planner Enhancements): Added an OfflineTileLayer backed by the Cache API (routetrackr-offline-tiles-v1) with a Download Map & Export modal supporting region tile caching (zoom depth presets, tile estimate, progress bar, cancel, and cache management), PNG map snapshot downloads, and GPX/GeoJSON/KML exports; added quick Activity Profile switching, Reverse Route, Fit Route, Elevation Chart toggle, undo/redo button state syncing, live GPS breadcrumb recording during tracking, wired-up header/saved-route search with difficulty filters, and a #global-loader to eliminate the initial login screen flash.",
+        "In TaskTrackr (Priority Toggling): Fixed star importance toggling on Low-priority (1) tasks and made star icons visible on touch devices; unified context-menu priority changes through toggleTaskPriority() with Firestore local_tasks persistence, historyCache support, and Kanban/Eisenhower/priority-sort re-rendering; and made the Side Panel priority indicator interactive with clickable None/Low/Med/High pills.",
+        "In Analyser (Modal Visibility): Added .modal.hidden { display: none !important; } so custom .modal display: flex rules no longer override Tailwind's .hidden class on page load, and updated showDeleteSourceModal()/hideDeleteSourceModal() and showDeleteTagModal()/hideDeleteTagModal() to toggle .hidden consistently."
+    ]
+},
+    {
     version: "v17.26.0-alpha",
     date: "2026-12-01",
     changes: [
