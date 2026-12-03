@@ -2,6 +2,17 @@
 
 export const changelogData = [
     {
+    version: "v17.28.0-alpha",
+    date: "2026-12-03",
+    changes: [
+        "In FoodTrackr (Streamlined Meal Builder & Edit Meal Modal): Unified the 'Composite Builder' into 'Meal Builder' for creating Saved Meals; added a shared ingredient autocomplete across both the Meal Builder (#builder-inline-search) and Edit Meal modal (#meal-edit-add-ingredient-search) that surfaces Recent Daily Logs on focus and searches Daily Logs, Favourite Foods, and OpenFoodFacts; added inline quantity editing with live calorie/macro (P/C/F) totals, Optional (Opt) toggles, thumbnails, and save toasts; hid irrelevant per-100g Base Macros inputs when editing meals; fixed #builder-count-badge updates and Discard appConfirm() options; and stopped auto-switching tabs after single-item Search adds.",
+        "In FoodTrackr (Data Validation & Schema Consistency): Added shared normalizeBaseNutrients() and scaleNutrientsFromBase() helpers to fix baseNutrients key mismatches (fiber/sugar/sodium/saturated-fat/salt vs. *_100g) in executeSmartCopy() and Meal Builder; synced baseNutrients when editing Favourite Foods in #save-edit-modal-btn; scaled all 9 nutrients (including fiber, sugar, sodium, saturated fat, and salt) and recomputed composite totals without drift when editing Meal or Log Composite ingredient quantities; preserved full product metadata (productCode, ingredients, allergens, servingUnits, source, restaurantName) across Meal Builder, Search modal builder adds, Daily Log suggestions, and Edit Meal; and fixed executeSplit() passing undefined displayAmount to Firestore.",
+        "In SharedNav, Service Worker & Notifications (shared-nav.js, sw.js): Prevented multi-tab BroadcastChannel notification write amplification by attaching a dedupId in sw.js and coordinating writes via navigator.locks + setDoc(..., { merge: true }) in addNotification(), plus closing notificationChannel on pagehide; consolidated listenToNotifications(), listenToThemeSync(), and listenToUserProfile() into a single initAuthListeners() onAuthStateChanged handler; replaced the last two native alert() calls in executeCommand() with appAlert(); removed duplicate FontAwesome/Google Fonts pre-cache entries and dead tailwindcss pre-cache logic in sw.js (bumped to 2.0.23).",
+        "In Time Tool, WarrantyTrackr & LabelGenerator: Upgraded Time Tool's Firebase SDK imports from 10.7.1 to 11.6.1 to match shared-nav.js and eliminate infinite getApps() polling loops; aligned WarrantyTrackr (WarrantyTrackr, fa-shield-halved, emerald) and LabelGenerator (lime) AppNavigation metadata with shared-nav.js and removed hardcoded stale version strings in favor of APP_VERSION.",
+        "In Suite Cleanup: Removed the deprecated www/dailies_migrated/ and www/log_deprecated/ directories."
+    ]
+},
+    {
     version: "v17.27.0-alpha",
     date: "2026-12-02",
     changes: [

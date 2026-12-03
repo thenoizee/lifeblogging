@@ -1,6 +1,6 @@
 // Automatically grab the version from the registration URL (e.g., sw.js?v=1.2.0)
 const urlParams = new URL(self.location).searchParams;
-const LATEST_VERSION = urlParams.get('v') || "2.0.22";
+const LATEST_VERSION = urlParams.get('v') || "2.0.23";
 
 console.log(`[sw.js] 🟢 Booting up Service Worker v${LATEST_VERSION}`);
 
@@ -29,10 +29,8 @@ const urlsToCache = [
   '/manifest.json',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
-  'https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap',
   
 // --- CRITICAL EXTERNAL LIBS (Explicitly Cache these) ---
-  'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css',
   'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js',
   'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js',
   'https://www.gstatic.com/firebasejs/11.6.1/firebase-app-compat.js',
@@ -43,8 +41,7 @@ const urlsToCache = [
 const externalUrlsToCache = [
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/webfonts/fa-solid-900.woff2',
-  'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/webfonts/fa-solid-900.ttf',
-  'https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap'
+  'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/webfonts/fa-solid-900.ttf'
 ];
 
 try {
@@ -68,9 +65,11 @@ try {
         };
         self.registration.showNotification(notificationTitle, notificationOptions);
 
+        const dedupId = payload.fcmMessageId || payload.messageId || `fcm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const channel = new BroadcastChannel('app-notifications');
         channel.postMessage({
             notification: {
+                dedupId,
                 title: notificationTitle,
                 body: payload.notification.body,
                 ...payload.data 
@@ -118,13 +117,7 @@ self.addEventListener('install', event => {
       const batch = urls.slice(i, i + batchSize);
       await Promise.allSettled(batch.map(async (url) => {
         try {
-          if (url.includes('tailwindcss')) {
-            const request = new Request(url, { mode: 'no-cors' });
-            const response = await fetch(request);
-            await cache.put(request, response);
-          } else {
-            await cache.add(url);
-          }
+          await cache.add(url);
         } catch (error) {
           console.warn(`[sw.js] Failed to pre-cache asset: ${url}`);
         }

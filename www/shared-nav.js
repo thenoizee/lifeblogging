@@ -139,10 +139,8 @@ export class AppNavigation {
             }
         });
 
-        // Start listening to the cloud database
-        this.listenToNotifications();
-        this.listenToThemeSync();
-        this.listenToUserProfile();
+        // Start listening to the cloud database via a single consolidated auth listener
+        this.initAuthListeners();
         
         // Fetch and display Service Worker version
         this.displayServiceWorkerVersion();
@@ -481,7 +479,7 @@ export class AppNavigation {
         const user = auth.currentUser;
 
         if (!user && cmd.type !== 'link') {
-            alert('Please log in to use Quick Add commands.');
+            await appAlert({ title: 'Login Required', message: 'Please log in to use Quick Add commands.' });
             return;
         }
 
@@ -527,7 +525,7 @@ export class AppNavigation {
             }
         } catch (error) {
             console.error("Error executing command: ", error);
-            alert('Failed to execute command. Check console.');
+            await appAlert({ title: 'Command Failed', message: 'Failed to execute command. Check console.', confirmText: 'OK' });
         }
     }
 
@@ -1004,15 +1002,13 @@ export class AppNavigation {
         }
     }
 
-    addNotification(notification) {
+    async addNotification(notification) {
         const auth = getAuth();
         const user = auth.currentUser;
         if (!user) return; 
 
         const db = getFirestore();
-        const notifRef = collection(db, 'users', user.uid, 'notifications');
-
-        addDoc(notifRef, {
+        const payload = {
             title: notification.title || 'New Notification',
             body: notification.body || '',
             appName: notification.appName || this.appName || null, // Added appName tracking
@@ -1023,7 +1019,30 @@ export class AppNavigation {
             actionText: notification.actionText || 'Resolve',
             priority: notification.priority || false,
             color: notification.color || this.themeColor || 'gray'
-        });
+        };
+
+        if (notification.dedupId) {
+            const writeDeduped = async () => {
+                const seenKey = `notif_dedup_${notification.dedupId}`;
+                if (localStorage.getItem(seenKey)) return;
+                localStorage.setItem(seenKey, '1');
+                const notifDocRef = doc(db, 'users', user.uid, 'notifications', notification.dedupId);
+                await setDoc(notifDocRef, payload, { merge: true });
+            };
+
+            if (navigator.locks && navigator.locks.request) {
+                navigator.locks.request(`notif-write-${notification.dedupId}`, { ifAvailable: true }, async (lock) => {
+                    if (!lock) return;
+                    await writeDeduped();
+                }).catch(err => console.error("Error saving deduped notification:", err));
+            } else {
+                writeDeduped().catch(err => console.error("Error saving deduped notification:", err));
+            }
+            return;
+        }
+
+        const notifRef = collection(db, 'users', user.uid, 'notifications');
+        addDoc(notifRef, payload).catch(err => console.error("Error saving notification:", err));
     }
 
     updateNotificationBadge() {
@@ -1062,153 +1081,138 @@ export class AppNavigation {
         batch.commit().catch(err => console.error("Error marking notifications read:", err));
     }
 
-    async listenToUserProfile() {
+    initAuthListeners() {
         if (getApps().length === 0) {
-            setTimeout(() => this.listenToUserProfile(), 50);
+            setTimeout(() => this.initAuthListeners(), 50);
             return;
         }
 
         const auth = getAuth();
-        onAuthStateChanged(auth, async (user) => {
-            if (user) {
-                const avatarEl = document.getElementById('nav-user-avatar');
-                if (!avatarEl) return;
-                
-                // Skip Firebase read if we checked within the last 12 hours
-                const lastCheck = localStorage.getItem(`avatarChecked_${user.uid}`);
-                const now = Date.now();
-                if (lastCheck && now - parseInt(lastCheck) < 12 * 60 * 60 * 1000) {
-                    return; 
-                }
-
-                const db = getFirestore();
-                const profileRef = doc(db, 'users', user.uid, 'settings', 'profile');
-                const docSnap = await getDoc(profileRef); // Replaced onSnapshot to stop permanent listeners
-                
-                if (docSnap.exists()) {
-                    const data = docSnap.data();
-                    let newHTML = '';
-                    if (data.profileImageUrl) {
-                        newHTML = `<img src="${data.profileImageUrl}" alt="Profile" class="w-full h-full object-cover">`;
-                    } else if (data.icon) {
-                        newHTML = `<i class="${data.icon}"></i>`;
-                    } else {
-                        const dName = data.displayName || this.userEmail;
-                        newHTML = dName.charAt(0).toUpperCase();
-                    }
-                    
-                    if (avatarEl.innerHTML !== newHTML) {
-                        avatarEl.innerHTML = newHTML;
-                        localStorage.setItem(`avatarHTML_${this.userEmail}`, newHTML);
-                    }
-                    localStorage.setItem(`avatarChecked_${user.uid}`, now.toString());
-                }
-            }
+        if (this.authUnsubscribe) this.authUnsubscribe();
+        this.authUnsubscribe = onAuthStateChanged(auth, (user) => {
+            this.handleNotificationAuth(user);
+            this.handleThemeSyncAuth(user);
+            this.handleUserProfileAuth(user);
         });
     }
 
-    async listenToThemeSync() {
-        if (getApps().length === 0) {
-            setTimeout(() => this.listenToThemeSync(), 50);
+    async handleUserProfileAuth(user) {
+        if (!user) return;
+        const avatarEl = document.getElementById('nav-user-avatar');
+        if (!avatarEl) return;
+
+        // Skip Firebase read if we checked within the last 12 hours
+        const lastCheck = localStorage.getItem(`avatarChecked_${user.uid}`);
+        const now = Date.now();
+        if (lastCheck && now - parseInt(lastCheck) < 12 * 60 * 60 * 1000) {
             return;
         }
 
-        const auth = getAuth();
-        onAuthStateChanged(auth, async (user) => {
-            if (user) {
-                // Skip Firebase read if we checked within the last 12 hours
-                const lastCheck = localStorage.getItem(`themeChecked_${user.uid}`);
-                const now = Date.now();
-                if (lastCheck && now - parseInt(lastCheck) < 12 * 60 * 60 * 1000) {
-                    return; 
-                }
+        const db = getFirestore();
+        const profileRef = doc(db, 'users', user.uid, 'settings', 'profile');
+        const docSnap = await getDoc(profileRef); // Replaced onSnapshot to stop permanent listeners
 
-                const db = getFirestore();
-                const themeRef = doc(db, 'users', user.uid, 'settings', 'theme');
-                const docSnap = await getDoc(themeRef); // Replaced onSnapshot to stop permanent listeners
-                
-                if (docSnap.exists()) {
-                    const data = docSnap.data();
-                    const cloudTheme = data.theme;
-                    const cloudAuto = data.themeAuto;
-                    
-                    if (cloudAuto !== undefined) {
-                        const localAuto = localStorage.getItem('themeAuto') === 'true';
-                        if (cloudAuto !== localAuto) {
-                            localStorage.setItem('themeAuto', cloudAuto ? 'true' : 'false');
-                            if (cloudAuto) {
-                                this.systemThemeQuery.addEventListener('change', this.handleSystemThemeChange);
-                                this.applyTheme(this.systemThemeQuery.matches);
-                            } else {
-                                this.systemThemeQuery.removeEventListener('change', this.handleSystemThemeChange);
-                                if (cloudTheme) this.applyTheme(cloudTheme === 'dark');
-                            }
-                        }
-                    }
-
-                    if (!cloudAuto && cloudTheme && localStorage.getItem('theme') !== cloudTheme) {
-                        this.applyTheme(cloudTheme === 'dark');
-                    }
-                    
-                    localStorage.setItem(`themeChecked_${user.uid}`, now.toString());
-                }
-            }
-        });
-    }
-
-    listenToNotifications() {
-        // Wait for Firebase to be fully initialized by the host page
-        if (getApps().length === 0) {
-            setTimeout(() => this.listenToNotifications(), 50);
-            return;
-        }
-
-        const auth = getAuth();
-        onAuthStateChanged(auth, user => {
-            if (this.notificationsUnsubscribe) {
-                this.notificationsUnsubscribe();
-                this.notificationsUnsubscribe = null;
-            }
-
-            if (!user) {
-                const path = window.location.pathname;
-                if (path !== '/' && path !== '/index.html' && path !== '/public/index.html' && !path.includes('callback')) {
-                    window.location.href = '/';
-                    return;
-                }
-            }
-            
-            if (user) {
-                const db = getFirestore();
-                const notifRef = collection(db, 'users', user.uid, 'notifications');
-                const q = query(notifRef, orderBy('time', 'desc'), limit(20));
-
-                this.notificationsUnsubscribe = onSnapshot(q, snapshot => {
-                    this.notifications = [];
-                    let unread = 0;
-                    
-                    snapshot.forEach(docSnap => {
-                        const data = docSnap.data();
-                        this.notifications.push({
-                            id: docSnap.id,
-                            ...data,
-                            time: data.time ? data.time.toDate() : new Date() 
-                        });
-                        if (!data.read) unread++;
-                    });
-                    
-                    this.unreadCount = unread;
-                    this.updateNotificationBadge();
-                    this.renderNotificationsList();
-                }, error => {
-                    console.error("Error listening to notifications:", error);
-                });
+        if (docSnap.exists()) {
+            const data = docSnap.data();
+            let newHTML = '';
+            if (data.profileImageUrl) {
+                newHTML = `<img src="${data.profileImageUrl}" alt="Profile" class="w-full h-full object-cover">`;
+            } else if (data.icon) {
+                newHTML = `<i class="${data.icon}"></i>`;
             } else {
-                this.notifications = [];
-                this.unreadCount = 0;
-                this.updateNotificationBadge();
-                this.renderNotificationsList();
+                const dName = data.displayName || this.userEmail;
+                newHTML = dName.charAt(0).toUpperCase();
             }
+
+            if (avatarEl.innerHTML !== newHTML) {
+                avatarEl.innerHTML = newHTML;
+                localStorage.setItem(`avatarHTML_${this.userEmail}`, newHTML);
+            }
+            localStorage.setItem(`avatarChecked_${user.uid}`, now.toString());
+        }
+    }
+
+    async handleThemeSyncAuth(user) {
+        if (!user) return;
+        // Skip Firebase read if we checked within the last 12 hours
+        const lastCheck = localStorage.getItem(`themeChecked_${user.uid}`);
+        const now = Date.now();
+        if (lastCheck && now - parseInt(lastCheck) < 12 * 60 * 60 * 1000) {
+            return;
+        }
+
+        const db = getFirestore();
+        const themeRef = doc(db, 'users', user.uid, 'settings', 'theme');
+        const docSnap = await getDoc(themeRef); // Replaced onSnapshot to stop permanent listeners
+
+        if (docSnap.exists()) {
+            const data = docSnap.data();
+            const cloudTheme = data.theme;
+            const cloudAuto = data.themeAuto;
+
+            if (cloudAuto !== undefined) {
+                const localAuto = localStorage.getItem('themeAuto') === 'true';
+                if (cloudAuto !== localAuto) {
+                    localStorage.setItem('themeAuto', cloudAuto ? 'true' : 'false');
+                    if (cloudAuto) {
+                        this.systemThemeQuery.addEventListener('change', this.handleSystemThemeChange);
+                        this.applyTheme(this.systemThemeQuery.matches);
+                    } else {
+                        this.systemThemeQuery.removeEventListener('change', this.handleSystemThemeChange);
+                        if (cloudTheme) this.applyTheme(cloudTheme === 'dark');
+                    }
+                }
+            }
+
+            if (!cloudAuto && cloudTheme && localStorage.getItem('theme') !== cloudTheme) {
+                this.applyTheme(cloudTheme === 'dark');
+            }
+
+            localStorage.setItem(`themeChecked_${user.uid}`, now.toString());
+        }
+    }
+
+    handleNotificationAuth(user) {
+        if (this.notificationsUnsubscribe) {
+            this.notificationsUnsubscribe();
+            this.notificationsUnsubscribe = null;
+        }
+
+        if (!user) {
+            this.notifications = [];
+            this.unreadCount = 0;
+            this.updateNotificationBadge();
+            this.renderNotificationsList();
+            const path = window.location.pathname;
+            if (path !== '/' && path !== '/index.html' && path !== '/public/index.html' && !path.includes('callback')) {
+                window.location.href = '/';
+            }
+            return;
+        }
+
+        const db = getFirestore();
+        const notifRef = collection(db, 'users', user.uid, 'notifications');
+        const q = query(notifRef, orderBy('time', 'desc'), limit(20));
+
+        this.notificationsUnsubscribe = onSnapshot(q, snapshot => {
+            this.notifications = [];
+            let unread = 0;
+
+            snapshot.forEach(docSnap => {
+                const data = docSnap.data();
+                this.notifications.push({
+                    id: docSnap.id,
+                    ...data,
+                    time: data.time ? data.time.toDate() : new Date()
+                });
+                if (!data.read) unread++;
+            });
+
+            this.unreadCount = unread;
+            this.updateNotificationBadge();
+            this.renderNotificationsList();
+        }, error => {
+            console.error("Error listening to notifications:", error);
         });
     }
 
@@ -1458,6 +1462,12 @@ export class AppNavigation {
                     this.addNotification(event.data.notification);
                 }
             };
+            window.addEventListener('pagehide', () => {
+                if (this.notificationChannel) {
+                    this.notificationChannel.close();
+                    this.notificationChannel = null;
+                }
+            }, { once: true });
         }
 
         // Fallback for in-app triggered events (if you still use them elsewhere)
