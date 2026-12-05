@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v17.29.0-alpha",
+    date: "2026-12-05",
+    changes: [
+        "In HealthManagr (Contact Lenses Calendar & Imbalance Visibility): Removed the 3-month cutoff on the lenses_logs Firestore listener so all historical contact lens logs load in the Weekly Overview, monthly Lens Usage History calendar, and list view; updated renderLensCalendar() and renderLensWeekView() to use .filter() instead of .find() so multiple logs for the same eye on a single day all render (with timestamps); added a #lens-balance-summary badge bar (total Left vs Right counts and net difference) plus amber day highlighting and warning icons wherever Left != Right; fixed the non-Timestamp date fallback in renderLensHistory(); and added All / Left / Right / Imbalanced Days filter pills with 30-item Show More pagination to #lens-history-list.",
+        "In HealthManagr (Record Lenses Tab Structure): Reorganized #tab-content-lenses to mirror Record Meds with three sub-tab panes (Schedule & Log, Lens Stock & Care, and Lens History) and scoped .sub-tab-btn switching to each parent .tab-content so Record Meds and Record Lenses sub-tabs operate independently.",
+        "In HealthManagr (Suite Theming, Modals, Tables & Layout): Aligned :root CSS tokens with src/input.css (--bg-color #f3f4f6, solid --card-bg-color #ffffff, --input-bg-color #f9fafb, --border-color #e5e7eb, --text-color-secondary #4b5563, and --primary-rgb 219, 39, 119 for pink focus rings); updated .secondary-button to match .app-btn-secondary; replaced dark bg-gray-700 card headers on Weekly Overview and Lens Usage History and <fieldset>/<legend> wrappers in Record Meds with standard rounded-2xl cards and icon headers; added .app-page to <main>, removed duplicate main CSS, and fixed a mismatched </fieldset> closing tag in Settings; standardized .table-container/table/th styling and .app-badge status pills in renderDoseTable(); and updated #auth-container, circular .close-btn hover buttons, and all 13 modal headings to .app-modal-title."
+    ]
+},
+    {
     version: "v17.28.0-alpha",
     date: "2026-12-03",
     changes: [
