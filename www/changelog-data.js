@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v17.30.0-alpha",
+    date: "2026-12-05",
+    changes: [
+        "In Suite-Wide Offline Persistence (BookTrackr, JournalTrackr, WarrantyTrackr, MoneyManagr, PodTrackr, Analyser, Loggr, Dashboard & RouteTrackr): Completed the Firestore persistentLocalCache({ tabManager: persistentMultipleTabManager() }) + experimentalAutoDetectLongPolling rollout across all remaining core apps (with safe getFirestore fallback and removal of deprecated enableMultiTabIndexedDbPersistence in Loggr) for faster cold boots and reliable offline/iPadOS Safari syncing.",
+        "In JournalTrackr (Timeline, Filtering & Pinning): Added Notebook filter dropdown, Pinned Only toggle pill, Clear Filters button, and active filter summary; added entry pinning (isPinned star toggle), word count & estimated reading time badges, lazy-loaded photos, 150ms debounced search, and 25-entry Show More pagination; made Edit/Delete/Pin actions visible on touch devices; and fixed corrupted @keyframes fadeIn CSS, hardcoded dark class on <html>, and missing escapeHtml() XSS escaping.",
+        "In JournalTrackr (Editor, Insights & Backups): Fixed editEntry() and draft auto-save losing the entry's Notebook, added notebook <datalist> autocomplete, live word/character counter, photo attachment preview & Remove button, Strikethrough/Checklist/Code Block toolbar buttons, and Ctrl/Cmd+S save shortcut; upgraded Insights with a 4-card KPI bar (Total Entries, Avg Words/Entry, Current Streak, Best Streak), a 6-month Monthly Writing Activity bar chart, and dark-mode-aware Chart.js legends/axes; and added Export Markdown (.md) plus batched JSON Backup Import with duplicate detection (and upgraded Auth with #loading-state splash, password toggle, and Forgot Password)."
+    ]
+},
+    {
     version: "v17.29.0-alpha",
     date: "2026-12-05",
     changes: [
