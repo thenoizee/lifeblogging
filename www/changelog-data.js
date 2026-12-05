@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v17.33.0-alpha",
+    date: "2026-12-05",
+    changes: [
+        "In Dashboard (Single-Viewport Bento Redesign, Header & Widget Manager): Redesigned the Dashboard into a 6-column bento grid (lg:h-[100dvh] lg:overflow-hidden with grid-auto-rows: minmax(0, 1fr)) so all widgets fit within the desktop viewport without page scrolling while internal card lists scroll independently; replaced the legacy header with a sleek command bar featuring a Date | Clock | Weather pill, an offline indicator badge (#dashboard-offline-badge), a segmented Live | Latest | History mode switcher (window.setDashboardViewMode), and a unified Edit/Widgets/Refresh/Theme toolbar pill; and added a Manage Widgets modal (#widgets-modal) with per-widget visibility toggles and Reset Default Layout.",
+        "In Dashboard (New Finance & Quick Notes Widgets, Macro Bar, Quick Water Log & Widget Polish): Added the missing Finance card (#card-finance) displaying Net Balance plus Pots and Personal totals and linking to /moneymanagr; added an offline-first Quick Notes card (#card-notes) backed by localStorage (notetrackr_history) with inline quick-capture and cross-tab sync; fixed the broken /medimanagr link to /healthmanagr; added P/C/F macro gram totals and a live macro proportion bar to #card-calories, +250ml/+500ml quick-log buttons (window.quickLogWater) to #card-water, and daily H/L temperature range to Weather; expanded Garden and Tasks to 2 columns with segmented filter pills and wider dropdowns; formatted Dailies habit names, refined Warranties countdown pills, and disabled the Last.fm music widget and 15s polling.",
+        "In NoteTrackr (Offline-First Features & Editor/Drawer Polish): Added an offline status pill (#offline-badge) and automatic syncAllNotes() on online reconnect; added a slim, non-overlapping editor sub-bar with word count and quick actions for Checklist (- [ ] ), Bullet (- ), Heading (# ), Timestamp, 1-click Copy, and Markdown (.md) export, plus smart Enter continuation for checklists/bullets and keyboard shortcuts (Ctrl/Cmd+K/M/Z/Y); upgraded the Device Notes drawer with instant search, All/Pinned/Color filter pills, note count badges, relative timestamps, touch-accessible Pin/Copy/Delete buttons, and offline JSON Backup/Import (with sw.js bumped to 2.0.27 and output.css rebuilt)."
+    ]
+},
+    {
     version: "v17.32.0-alpha",
     date: "2026-12-05",
     changes: [
