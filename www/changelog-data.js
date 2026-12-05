@@ -2,6 +2,16 @@
 
 export const changelogData = [
     {
+    version: "v17.32.0-alpha",
+    date: "2026-12-05",
+    changes: [
+        "In Media Optimiser (New Utility App - /mediaoptimiser): Added a 100% client-side batch image optimiser supporting drag-and-drop, file picker, and Ctrl+V clipboard paste (JPG, PNG, WebP, GIF, AVIF, BMP, SVG); added format conversion (auto-detected AVIF, WebP, JPEG, PNG, or Keep Original), Quality % slider and Target File Size (KB) binary-search mode, Keep Original if Larger toggle, custom JPG transparency fill color, resize modes (Max Bounds, Exact Width/Height, Percentage Scale, with Do Not Upscale), batch aspect-ratio cropping, quick presets, automatic EXIF/GPS stripping, localStorage settings persistence, live savings stats, an interactive Before/After comparison slider + drag-to-crop/aspect-lock/rotate/flip modal, one-click Copy to Clipboard, and single-file or JSZip batch ZIP download; registered Media Optimiser in the Hub Utilities grid, SharedNav hubTools, and sw.js (bumped to 2.0.26).",
+        "In PDF Tools (Duplex Print Queue - #panel-printqueue): Added a client-side Duplex Print Queue tool under Organise for batch-printing mixed single-sided and double-sided PDFs (e.g. certificates) with custom print driver settings; supports multi-PDF drag-and-drop, per-file copy counts, reordering, per-file Auto/Always/Never blank-back padding, Single Duplex-Safe PDF mode (auto-inserting matching-size blank back pages after odd-page docs), Split into 2 Print Jobs mode (Single-Sided Batch + Double-Sided Batch with no blank pages), and one-click Download or Open & Print.",
+        "In PlantTrackr (Spaces Loading & Card Theme Alignment): Fixed Spaces & Zones not rendering in #locations-list-container by mapping 'locations' to tabId === 'layout' in tabOwnsRender() and adding locations: true to boot-cache and plant-snapshot scheduleRender() calls; replaced hardcoded zinc/brown-grey dark colors (#1c1d21, #2d2d30, #222225, #202022, #333, #4a3b1c, #3a254f, #20304a, #44235e, #27272a) across buildPlantCard(), the garden filter bar, the bulk-select action bar, and the plant detail modal with standard theme tokens (--card, --border, --input-bg) and slate/gray classes.",
+        "In Suite-Wide Visual Polish (Left-Border Highlighting Removed): Removed thick border-l-4 / border-left accent stripes from cards, stats boxes, list items, alerts, and inputs across 16 apps (Analyser, BookTrackr, Changelog, FoodTrackr, HealthManagr, JournalTrackr, LabelGenerator, MoneyManagr, PDF Tools, PetManagr, PlantTrackr, TaskTrackr, VehicleManagr, VidTrackr, WarrantyTrackr, and Work) in favor of clean uniform borders and subtle background/text indicators (with output.css rebuilt)."
+    ]
+},
+    {
     version: "v17.31.0-alpha",
     date: "2026-12-05",
     changes: [

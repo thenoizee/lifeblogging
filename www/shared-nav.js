@@ -85,6 +85,7 @@ export class AppNavigation {
             { name: 'Converter', url: '/converter', icon: 'fa-exchange-alt', color: 'bg-amber-600' },
             { name: 'Palette Gen', url: '/palette', icon: 'fa-palette', color: 'bg-emerald-600' },
             { name: 'Icon Generator', url: '/icongenerator', icon: 'fa-box', color: 'bg-pink-400' },
+            { name: 'Media Optimiser', url: '/mediaoptimiser', icon: 'fa-images', color: 'bg-violet-600' },
         ];
 
         // Store media query for system theme listener
@@ -857,7 +858,7 @@ export class AppNavigation {
                                     const visibleTools = this.hubTools.filter(t => !hiddenApps.includes(`app-${t.url.slice(1)}`));
                                     const toolsHtml = visibleTools.length ? `
                                     <div class="border-t border-gray-100 dark:border-gray-700 pt-2">
-                                        <div class="grid grid-cols-8 gap-1 justify-items-center">
+                                        <div class="flex flex-wrap items-center justify-center gap-1.5">
                                             ${visibleTools.map(tool => {
                                                 const isCurrent = tool.name.toLowerCase() === this.appName.toLowerCase() || currentPath.startsWith(tool.url);
                                                 return `

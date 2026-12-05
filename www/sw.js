@@ -1,6 +1,6 @@
 // Automatically grab the version from the registration URL (e.g., sw.js?v=1.2.0)
 const urlParams = new URL(self.location).searchParams;
-const LATEST_VERSION = urlParams.get('v') || "2.0.25";
+const LATEST_VERSION = urlParams.get('v') || "2.0.26";
 
 console.log(`[sw.js] 🟢 Booting up Service Worker v${LATEST_VERSION}`);
 
@@ -20,6 +20,7 @@ const EXTERNAL_CACHE_NAME = `lifeblogging-external-assets-v2`;
 const urlsToCache = [
   '/',
   '/index.html',
+  '/mediaoptimiser/',
   
   // --- ASSETS ---
   '/output.css',
