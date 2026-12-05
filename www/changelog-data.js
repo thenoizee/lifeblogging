@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v17.31.0-alpha",
+    date: "2026-12-05",
+    changes: [
+        "In Suite-Wide Loading Screens (src/input.css, SharedNav & 22 Apps): Added standardized .app-loader-overlay, .app-loader-badge, .app-loader-text, .app-action-loader, .app-inline-loader, and .app-loader-spinner primitives to src/input.css plus showLoader()/hideLoader() lifecycle helpers on AppNavigation (and window.showLoader/window.hideLoader); unified all legacy boot splashes (#global-loader, #app-loading-screen, #initial-loading-overlay, #loading-state) across Analyser, FoodTrackr, HealthManagr, HydrationTrackr, Loggr, MoneyManagr, PetManagr, PlantTrackr, RouteTrackr, TaskTrackr, and VehicleManagr; added initial #app-loader boot splashes to BookTrackr, Dashboard, JournalTrackr, PodTrackr, RecipeManagr, VidTrackr, and WarrantyTrackr; and standardized blocking action overlays and inline loaders across JournalTrackr, Palette, PodTrackr, TaskTrackr, VidTrackr, Account, Public Profiles, and WarrantyTrackr.",
+        "In SharedNav (Hub Dropdown Menu): Reorganized #hub-dropdown-menu to mirror the main Hub's sectioning (Daily & Tracking, Media, Management, and icon-only Utilities), app order, icons, and colors while keeping the compact w-72 quick-shortcut layout and short app labels; added hub_hidden_apps localStorage filtering and reliable pathname-based current-app highlighting (with sw.js bumped to 2.0.25 and output.css rebuilt)."
+    ]
+},
+    {
     version: "v17.30.0-alpha",
     date: "2026-12-05",
     changes: [

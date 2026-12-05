@@ -52,35 +52,38 @@ export class AppNavigation {
         this.notificationChannel = null;
         
         this.hubApps = [
-            { name: 'Dashboard', url: '/dashboard', icon: 'fa-gauge-high', color: 'bg-slate-700' },
-            { name: 'Route', url: '/routetrackr', icon: 'fa-map-location-dot', color: 'bg-lime-600' },
-            { name: 'Food', url: '/foodtrackr', icon: 'fa-apple-whole', color: 'bg-orange-600' },
-            { name: 'Recipe', url: '/recipemanagr', icon: 'fa-kitchen-set', color: 'bg-teal-600' },
-            { name: 'Task', url: '/tasktrackr', icon: 'fa-check-double', color: 'bg-blue-600' },
-            { name: 'Video', url: '/vidtrackr', icon: 'fa-ticket', color: 'bg-red-600' },
-            { name: 'Book', url: '/booktrackr', icon: 'fa-book-open', color: 'bg-amber-500' },
-            { name: 'Health', url: '/healthmanagr', icon: 'fa-notes-medical', color: 'bg-pink-600' },
-            { name: 'Podcast', url: '/podtrackr', icon: 'fa-podcast', color: 'bg-purple-600' },
-            { name: 'Logger', url: '/log', icon: 'fa-pen-to-square', color: 'bg-green-600' },
-            { name: 'Journal', url: '/journaltrackr', icon: 'fa-newspaper', color: 'bg-purple-500' },
-            { name: 'Analyser', url: '/analyser', icon: 'fa-chart-line', color: 'bg-indigo-600' },
-            { name: 'Hydration', url: '/hydrationtrackr', icon: 'fa-droplet', color: 'bg-cyan-600' },
-            { name: 'Vehicle', url: '/vehiclemanagr', icon: 'fa-car-tunnel', color: 'bg-zinc-600' },
-            { name: 'Warranty', url: '/warrantytrackr', icon: 'fa-shield-halved', color: 'bg-emerald-600' },
-            { name: 'Pet', url: '/petmanagr', icon: 'fa-paw', color: 'bg-indigo-600' },
-            { name: 'Plant', url: '/planttrackr', icon: 'fa-leaf', color: 'bg-green-600' },
-            { name: 'Money', url: '/moneymanagr', icon: 'fa-piggy-bank', color: 'bg-blue-500' },
-            { name: 'LightManagr', url: '/lightmanagr', icon: 'fa-lightbulb', color: 'bg-yellow-500' },
+            // Daily & Tracking
+            { section: 'Daily & Tracking', name: 'Dashboard', url: '/dashboard', icon: 'fa-gauge-high', color: 'bg-slate-700' },
+            { section: 'Daily & Tracking', name: 'Task', url: '/tasktrackr', icon: 'fa-check-double', color: 'bg-blue-600' },
+            { section: 'Daily & Tracking', name: 'Food', url: '/foodtrackr', icon: 'fa-apple-whole', color: 'bg-orange-600' },
+            { section: 'Daily & Tracking', name: 'Hydration', url: '/hydrationtrackr', icon: 'fa-droplet', color: 'bg-cyan-600' },
+            { section: 'Daily & Tracking', name: 'Health', url: '/healthmanagr', icon: 'fa-notes-medical', color: 'bg-pink-600' },
+            { section: 'Daily & Tracking', name: 'Logger', url: '/log', icon: 'fa-pen-to-square', color: 'bg-green-600' },
+            { section: 'Daily & Tracking', name: 'Plant', url: '/planttrackr', icon: 'fa-leaf', color: 'bg-green-600' },
+            { section: 'Daily & Tracking', name: 'Pet', url: '/petmanagr', icon: 'fa-paw', color: 'bg-indigo-600' },
+            { section: 'Daily & Tracking', name: 'Journal', url: '/journaltrackr', icon: 'fa-newspaper', color: 'bg-purple-500' },
+            // Media
+            { section: 'Media', name: 'Video', url: '/vidtrackr', icon: 'fa-ticket', color: 'bg-red-600' },
+            { section: 'Media', name: 'Podcast', url: '/podtrackr', icon: 'fa-podcast', color: 'bg-purple-600' },
+            { section: 'Media', name: 'Book', url: '/booktrackr', icon: 'fa-book-open', color: 'bg-amber-500' },
+            // Management
+            { section: 'Management', name: 'Analyser', url: '/analyser', icon: 'fa-chart-line', color: 'bg-indigo-600' },
+            { section: 'Management', name: 'Recipe', url: '/recipemanagr', icon: 'fa-kitchen-set', color: 'bg-teal-600' },
+            { section: 'Management', name: 'Route', url: '/routetrackr', icon: 'fa-map-location-dot', color: 'bg-lime-600' },
+            { section: 'Management', name: 'Vehicle', url: '/vehiclemanagr', icon: 'fa-car-tunnel', color: 'bg-zinc-600' },
+            { section: 'Management', name: 'Warranty', url: '/warrantytrackr', icon: 'fa-shield-halved', color: 'bg-emerald-600' },
+            { section: 'Management', name: 'Money', url: '/moneymanagr', icon: 'fa-piggy-bank', color: 'bg-blue-500' },
+            { section: 'Management', name: 'LightManagr', url: '/lightmanagr', icon: 'fa-lightbulb', color: 'bg-yellow-600' },
         ];
 
         this.hubTools = [
-            { name: 'Note', url: '/notetrackr', icon: 'fa-pen-nib', color: 'bg-amber-500' },
+            { name: 'NoteTrackr', url: '/notetrackr', icon: 'fa-pen-nib', color: 'bg-amber-500' },
             { name: 'Text Generator', url: '/work', icon: 'fa-envelope-open-text', color: 'bg-fuchsia-600' },
             { name: 'Label Generator', url: '/labelgenerator', icon: 'fa-print', color: 'bg-lime-600' },
             { name: 'PDF Tools', url: '/pdftools', icon: 'fa-file-pdf', color: 'bg-rose-600' },
             { name: 'Time Tool', url: '/time', icon: 'fa-clock', color: 'bg-sky-600' },
             { name: 'Converter', url: '/converter', icon: 'fa-exchange-alt', color: 'bg-amber-600' },
-            { name: 'Palette Generator', url: '/palette', icon: 'fa-palette', color: 'bg-emerald-600' },
+            { name: 'Palette Gen', url: '/palette', icon: 'fa-palette', color: 'bg-emerald-600' },
             { name: 'Icon Generator', url: '/icongenerator', icon: 'fa-box', color: 'bg-pink-400' },
         ];
 
@@ -94,6 +97,8 @@ export class AppNavigation {
         window.switchTab = this.switchTab.bind(this);
         window.toggleNavBar = this.toggleNavBar.bind(this);
         window.showToast = this.showToast.bind(this); // <-- ADD THIS LINE
+        window.showLoader = this.showLoader.bind(this);
+        window.hideLoader = this.hideLoader.bind(this);
 
         this.init();
     }
@@ -823,34 +828,47 @@ export class AppNavigation {
                                 </button>
                             </div>
 
-                            <div id="hub-dropdown-menu" class="hidden absolute top-full left-0 mt-2 w-72 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-100 dark:border-gray-700 p-3 transform origin-top-left transition-all duration-200 flex flex-col gap-3" style="position: absolute; z-index: 2147483647;">
-                                
-                                <div class="grid grid-cols-3 gap-2">
-                                    ${this.hubApps.map(app => {
-                                        const isCurrent = app.name === this.appName;
+                            <div id="hub-dropdown-menu" class="hidden absolute top-full left-0 mt-2 w-72 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-100 dark:border-gray-700 p-3 transform origin-top-left transition-all duration-200 flex flex-col gap-2.5" style="position: absolute; z-index: 2147483647;">
+                                ${(() => {
+                                    let hiddenApps = [];
+                                    try { hiddenApps = JSON.parse(localStorage.getItem('hub_hidden_apps') || '[]'); } catch (_) {}
+                                    const currentPath = window.location.pathname;
+                                    const sections = ['Daily & Tracking', 'Media', 'Management'];
+                                    const renderAppTile = (app) => {
+                                        const isCurrent = app.name.toLowerCase() === this.appName.toLowerCase() || currentPath.startsWith(app.url);
                                         const pointerClass = isCurrent ? 'cursor-default opacity-50 ring-2 ring-gray-200 dark:ring-gray-700' : 'hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer group/item';
-                                        
                                         return `
-                                        <a href="${isCurrent ? '#' : formatUrl(app.url)}" class="flex flex-col items-center justify-center p-2 rounded-lg transition-all text-center ${pointerClass}">
+                                        <a href="${isCurrent ? '#' : formatUrl(app.url)}" class="flex flex-col items-center justify-center p-1.5 rounded-lg transition-all text-center ${pointerClass}">
                                             <div class="${app.color} text-white w-8 h-8 rounded-full flex items-center justify-center mb-1 shadow-sm ${!isCurrent ? 'group-hover/item:scale-110' : ''} transition-transform">
                                                 <i class="fa-solid ${app.icon} text-xs"></i>
                                             </div>
                                             <span class="text-[10px] font-semibold text-gray-600 dark:text-gray-300 truncate w-full">${app.name}</span>
-                                        </a>
-                                        `;
-                                    }).join('')}
-                                </div>
-
-                                <div class="border-t border-gray-100 dark:border-gray-700 pt-2">
-                                    <div class="grid grid-cols-8 gap-1 justify-items-center">
-                                        ${this.hubTools.map(tool => `
-                                        <a href="${formatUrl(tool.url)}" class="${tool.color} text-white w-6 h-6 rounded-full flex items-center justify-center hover:opacity-80 transition-opacity" title="${tool.name}">
-                                            <i class="fa-solid ${tool.icon} text-[10px]"></i>
-                                        </a>
-                                        `).join('')}
-                                    </div>
-                                </div>
-
+                                        </a>`;
+                                    };
+                                    const sectionHtml = sections.map(sec => {
+                                        const items = this.hubApps.filter(a => a.section === sec && !hiddenApps.includes(`app-${a.url.slice(1)}`));
+                                        if (!items.length) return '';
+                                        return `
+                                        <div>
+                                            <div class="text-[9px] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500 px-1 mb-1">${sec}</div>
+                                            <div class="grid grid-cols-3 gap-1">${items.map(renderAppTile).join('')}</div>
+                                        </div>`;
+                                    }).join('');
+                                    const visibleTools = this.hubTools.filter(t => !hiddenApps.includes(`app-${t.url.slice(1)}`));
+                                    const toolsHtml = visibleTools.length ? `
+                                    <div class="border-t border-gray-100 dark:border-gray-700 pt-2">
+                                        <div class="grid grid-cols-8 gap-1 justify-items-center">
+                                            ${visibleTools.map(tool => {
+                                                const isCurrent = tool.name.toLowerCase() === this.appName.toLowerCase() || currentPath.startsWith(tool.url);
+                                                return `
+                                                <a href="${isCurrent ? '#' : formatUrl(tool.url)}" class="${tool.color} text-white w-6 h-6 rounded-full flex items-center justify-center ${isCurrent ? 'opacity-50 cursor-default' : 'hover:opacity-80'} transition-opacity" title="${tool.name}">
+                                                    <i class="fa-solid ${tool.icon} text-[10px]"></i>
+                                                </a>`;
+                                            }).join('')}
+                                        </div>
+                                    </div>` : '';
+                                    return sectionHtml + toolsHtml;
+                                })()}
                             </div>
                         </div>
 
@@ -1644,5 +1662,83 @@ export class AppNavigation {
         }
 
         indicator.innerHTML = `${iconHtml}<span>${message || defaultMessage}</span>`;
+    }
+
+    showLoader(message = null, options = {}) {
+        const mode = options.mode || 'overlay';
+        if (mode === 'action') {
+            let el = document.getElementById('app-action-loader');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'app-action-loader';
+                el.className = 'app-action-loader';
+                el.innerHTML = `
+                    <div class="flex flex-col items-center gap-3 bg-white dark:bg-gray-800 px-6 py-5 rounded-2xl shadow-xl border border-gray-200 dark:border-gray-700">
+                        <div class="app-loader-spinner"></div>
+                        <p class="app-loader-text ${message ? '' : 'hidden'}">${escapeHtml(message || 'Loading...')}</p>
+                    </div>
+                `;
+                document.body.appendChild(el);
+            } else {
+                const textEl = el.querySelector('.app-loader-text');
+                if (textEl) {
+                    if (message) {
+                        textEl.textContent = message;
+                        textEl.classList.remove('hidden');
+                    } else {
+                        textEl.classList.add('hidden');
+                    }
+                }
+            }
+            el.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+            el.style.display = '';
+            el.style.opacity = '1';
+            el.style.pointerEvents = '';
+            return el;
+        }
+
+        let el = document.getElementById('app-loader');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'app-loader';
+            el.className = 'app-loader-overlay';
+            el.innerHTML = `
+                <div class="app-loader-badge">
+                    <i class="fa-solid ${escapeHtml(this.appIcon)} text-3xl"></i>
+                </div>
+                <p class="app-loader-text">${escapeHtml(message || `Loading ${this.appName}...`)}</p>
+            `;
+            document.body.appendChild(el);
+        } else if (message) {
+            const textEl = el.querySelector('.app-loader-text');
+            if (textEl) textEl.textContent = message;
+        }
+        el.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+        el.style.display = '';
+        el.style.opacity = '1';
+        el.style.pointerEvents = '';
+        return el;
+    }
+
+    hideLoader(options = {}) {
+        const target = options.target || 'all';
+        const ids = target === 'action'
+            ? ['app-action-loader']
+            : target === 'overlay'
+                ? ['app-loader', 'app-loading-screen', 'global-loader', 'initial-loading-overlay']
+                : ['app-loader', 'app-action-loader', 'app-loading-screen', 'global-loader', 'initial-loading-overlay'];
+
+        ids.forEach((id) => {
+            const el = document.getElementById(id);
+            if (!el || el.classList.contains('hidden')) return;
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            setTimeout(() => {
+                if (el.style.opacity === '0') {
+                    el.classList.add('hidden');
+                    el.style.display = 'none';
+                }
+            }, 300);
+        });
     }
 }
