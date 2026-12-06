@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v17.34.0-alpha",
+    date: "2026-12-06",
+    changes: [
+        "In VidTrackr (Background Sync & Optimistic Loading Spinners): Added coordinated background sync tracking (window.startBgSync, window.finishBgSync, and window.setSyncStateIfIdle) driving SharedNav's #nav-sync-indicator across initial boot Firestore/Trakt syncs (history onSnapshot, ratings, playback, and hidden items), runSmart() cache revalidation, Dashboard trending/stats fetches, renderDetail(), and background log syncs so the Syncing... spinner remains visible until all non-cached data finishes loading; and added inline loading spinners (Loading rest... next to the Back button plus Loading episode details... / Loading details... above the skeleton placeholders) to the optimistic detail view in renderDetail() so cached title/image/season headers clearly indicate that remaining details are still loading on iPad and older devices."
+    ]
+},
+    {
     version: "v17.33.0-alpha",
     date: "2026-12-05",
     changes: [

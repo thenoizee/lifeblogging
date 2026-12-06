@@ -547,6 +547,35 @@ const PLACEHOLDER_IMG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000
     });
     window.appNav = nav;
 
+    let activeBackgroundSyncs = 0;
+    let bgSyncHideTimeout = null;
+    window.startBgSync = () => {
+        clearTimeout(bgSyncHideTimeout);
+        activeBackgroundSyncs++;
+        if (window.appNav) window.appNav.setSyncState('syncing');
+    };
+    window.finishBgSync = (isError = false) => {
+        activeBackgroundSyncs = Math.max(0, activeBackgroundSyncs - 1);
+        if (activeBackgroundSyncs === 0 && window.appNav) {
+            if (isError) {
+                window.appNav.setSyncState('error');
+                bgSyncHideTimeout = setTimeout(() => {
+                    if (activeBackgroundSyncs === 0 && window.appNav) window.appNav.setSyncState('hidden');
+                }, 5000);
+            } else {
+                window.appNav.setSyncState('synced');
+                bgSyncHideTimeout = setTimeout(() => {
+                    if (activeBackgroundSyncs === 0 && window.appNav) window.appNav.setSyncState('hidden');
+                }, 3000);
+            }
+        }
+    };
+    window.setSyncStateIfIdle = (state, message = null) => {
+        if (activeBackgroundSyncs === 0 && window.appNav) {
+            window.appNav.setSyncState(state, message);
+        }
+    };
+
     // --- Inject VidTrackr Header Elements ---
 const headerRight = document.querySelector('header > div > .flex > .flex:last-child') || document.querySelector('header #nav-bell-btn')?.closest('.flex.items-center.justify-end');
 if (headerRight) {
@@ -2431,18 +2460,14 @@ async function runSmart(cacheKey, fetcherFn, rendererFn, ttlMs = 120000) { // 2 
     
     // Helper to update the global shared badge
     const setStatus = (state) => {
-        if (!window.appNav) return;
         if (state === 'cache') {
-            window.appNav.setSyncState('synced');
+            window.setSyncStateIfIdle('synced');
         } else if (state === 'loading') {
-            window.appNav.setSyncState('syncing');
+            window.startBgSync();
         } else if (state === 'success') {
-            window.appNav.setSyncState('synced');
-            // Hide after 3 seconds
-            setTimeout(() => window.appNav.setSyncState('hidden'), 3000);
+            window.finishBgSync(false);
         } else if (state === 'error') {
-            window.appNav.setSyncState('error');
-            setTimeout(() => window.appNav.setSyncState('hidden'), 5000);
+            window.finishBgSync(true);
         }
     };
 
@@ -2453,7 +2478,7 @@ async function runSmart(cacheKey, fetcherFn, rendererFn, ttlMs = 120000) { // 2 
     
     if (cached && !isEmptyUpNextCache) {
         try {
-            setStatus('cache'); // Show "Synced" immediately
+            setStatus('cache'); // Show "Synced" immediately if no other background sync is active
             const cachedData = JSON.parse(cached);
             rendererFn(cachedData, true);
         } catch(e) { console.warn("Cache parse error", e); }
@@ -2465,27 +2490,31 @@ async function runSmart(cacheKey, fetcherFn, rendererFn, ttlMs = 120000) { // 2 
     }
 
     // 3. Silent Background Fetch
+    let startedSync = false;
     try {
-        if(cached) setStatus('loading'); // Switch to "Syncing..."
+        setStatus('loading'); // Show "Syncing..." spinner while fetching fresh data
+        startedSync = true;
         
         const freshData = await fetcherFn();
-        if (freshData === null) return; // Fetcher deferred (e.g. waiting for initial sync)
+        if (freshData === null) {
+            setStatus('success');
+            startedSync = false;
+            return; // Fetcher deferred (e.g. waiting for initial sync)
+        }
         localStorage.setItem(timeKey, now.toString()); // Update timestamp
         
         // 4. Compare & Update
         if (!cached || JSON.stringify(freshData) !== cached) {
             localStorage.setItem(key, JSON.stringify(freshData));
             rendererFn(freshData, false);
-            setStatus('success'); // Show "Synced" (Green)
-        } else {
-            // Data was identical
-            setStatus('success');
         }
+        setStatus('success'); // Show "Synced" (Green)
+        startedSync = false;
     } catch (e) {
         console.error(`Background update failed for ${cacheKey}`, e);
         // FIX: Add cooldown timestamp so we don't aggressively spam failing APIs (like 403s) on every render
         localStorage.setItem(timeKey, now.toString()); 
-        setStatus('error');
+        if (startedSync) setStatus('error');
     }
 }
 
@@ -2641,32 +2670,37 @@ async function renderDashboard() {
     scheduleIdle(() => loadFriendsFeed());
     scheduleIdle(() => loadCalendar());
     
+    window.startBgSync();
     try {
-        const trendingData = await fetchTMDB('/trending/all/day');
-        const combined = trendingData.results.map(item => ({
-            ...item, 
-            type: item.media_type === 'tv' ? 'show' : item.media_type
-        }));
-        for (let i = combined.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [combined[i], combined[j]] = [combined[j], combined[i]];
+        try {
+            const trendingData = await fetchTMDB('/trending/all/day');
+            const combined = trendingData.results.map(item => ({
+                ...item, 
+                type: item.media_type === 'tv' ? 'show' : item.media_type
+            }));
+            for (let i = combined.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [combined[i], combined[j]] = [combined[j], combined[i]];
+            }
+            
+            renderGrid('Trending Now', combined, false, 'trending-container');
+        } catch(e) {
+            console.error("Failed to load trending from TMDB", e);
         }
         
-        renderGrid('Trending Now', combined, false, 'trending-container');
-    } catch(e) {
-        console.error("Failed to load trending from TMDB", e);
+        try {
+            // Prevent Trakt API calls for stats if we are actively using TMDB mode
+            if (primaryDataSource === 'tmdb' || !traktAccessToken) {
+                document.getElementById('quick-stats').style.display = 'none';
+            } else {
+                const stats = await fetchDirect('/users/me/stats');
+                const mutualsHtml = primaryDataSource === 'trakt' ? `<div><p class="text-2xl font-bold">${Math.round(stats.network.friends)}</p><p class="text-xs uppercase opacity-75">Mutuals</p></div>` : '';
+                document.getElementById('quick-stats').innerHTML = `<div><p class="text-2xl font-bold">${stats.movies.watched}</p><p class="text-xs uppercase opacity-75">Movies</p></div><div><p class="text-2xl font-bold">${stats.episodes.watched}</p><p class="text-xs uppercase opacity-75">Episodes</p></div>${mutualsHtml}`;
+            }
+        } catch(e){}
+    } finally {
+        window.finishBgSync();
     }
-    
-    try {
-        // Prevent Trakt API calls for stats if we are actively using TMDB mode
-        if (primaryDataSource === 'tmdb' || !traktAccessToken) {
-            document.getElementById('quick-stats').style.display = 'none';
-        } else {
-            const stats = await fetchDirect('/users/me/stats');
-            const mutualsHtml = primaryDataSource === 'trakt' ? `<div><p class="text-2xl font-bold">${Math.round(stats.network.friends)}</p><p class="text-xs uppercase opacity-75">Mutuals</p></div>` : '';
-            document.getElementById('quick-stats').innerHTML = `<div><p class="text-2xl font-bold">${stats.movies.watched}</p><p class="text-xs uppercase opacity-75">Movies</p></div><div><p class="text-2xl font-bold">${stats.episodes.watched}</p><p class="text-xs uppercase opacity-75">Episodes</p></div>${mutualsHtml}`;
-        }
-    } catch(e){}
 }
 
         async function loadLastWatched() {
@@ -3520,13 +3554,13 @@ async function renderPerson(id) {
             let hasRenderedOptimistic = false;
 
             if (silentRefresh) {
-                if (window.appNav) window.appNav.setSyncState('syncing');
+                // Background sync indicator will be started below
             } else if (cachedHtml && !forceAllHistory) {
                 console.debug(`[renderDetail] Instant cache hit for ${type} ${id}`);
                 els.content.innerHTML = cachedHtml;
                 hasRenderedCache = true;
                 hideLoader(); // Kill any pending spinner immediately
-                if (window.appNav) window.appNav.setSyncState('synced');
+                window.setSyncStateIfIdle('synced');
             } else {
                 // McMaster Fix: True Skeleton Optimistic UI
                 // Draws the EXACT structural layout of the detail page with pulsing placeholders 
@@ -3572,8 +3606,12 @@ async function renderPerson(id) {
                                     <img src="${optImg}" class="w-full h-full object-cover blur-[100px] scale-110" onerror="this.style.display='none'">
                                 </div>
                                 <div class="animate-fade max-w-6xl mx-auto relative z-10 mt-4">
-                                    <div>
-                                        <button onclick="history.back()" class="mb-4 text-xs md:text-sm text-gray-400 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gray-800/50 hover:bg-gray-700 transition w-fit border border-transparent"><i class="fa-solid fa-arrow-left"></i> Back</button>
+                                    <div class="flex items-center justify-between gap-3 mb-4">
+                                        <button onclick="history.back()" class="text-xs md:text-sm text-gray-400 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gray-800/50 hover:bg-gray-700 transition w-fit border border-transparent"><i class="fa-solid fa-arrow-left"></i> Back</button>
+                                        <div class="flex items-center gap-2 text-xs md:text-sm font-medium text-gray-300 bg-gray-800/80 border border-gray-700/80 px-3 py-1.5 rounded-xl">
+                                            <i class="fa-solid fa-spinner fa-spin text-[var(--primary)]"></i>
+                                            <span>Loading rest...</span>
+                                        </div>
                                     </div>
                                     <div class="relative w-full aspect-video md:aspect-[21/9] lg:aspect-[3/1] max-h-[500px] rounded-2xl md:rounded-2xl overflow-hidden shadow-sm border border-gray-800 group mb-6 bg-black">
                                         <img src="${optImg}" class="w-full h-full object-cover object-center opacity-80 md:opacity-100 mx-auto">
@@ -3591,6 +3629,10 @@ async function renderPerson(id) {
                                         </div>
                                     </div>
                                     
+                                    <div class="flex items-center gap-2.5 text-sm text-gray-300 mb-4 px-2">
+                                        <i class="fa-solid fa-spinner fa-spin text-[var(--primary)]"></i>
+                                        <span>Loading episode details...</span>
+                                    </div>
                                     <div class="w-full animate-pulse px-2">
                                         <div class="flex gap-4 mb-4 border-b border-gray-800 pb-4">
                                             <div class="h-4 bg-gray-800 rounded w-16"></div>
@@ -3619,7 +3661,13 @@ async function renderPerson(id) {
                                     <img src="${optBg}" class="w-full h-full object-cover blur-[100px] scale-110" onerror="this.style.display='none'">
                                 </div>
                                 <div class="animate-fade max-w-6xl mx-auto relative z-10 mt-4">
-                                    <button onclick="history.back()" class="mb-4 text-xs md:text-sm text-gray-400 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gray-800/50 hover:bg-gray-700 transition w-fit border border-transparent"><i class="fa-solid fa-arrow-left"></i> Back</button>
+                                    <div class="flex items-center justify-between gap-3 mb-4">
+                                        <button onclick="history.back()" class="text-xs md:text-sm text-gray-400 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-gray-800/50 hover:bg-gray-700 transition w-fit border border-transparent"><i class="fa-solid fa-arrow-left"></i> Back</button>
+                                        <div class="flex items-center gap-2 text-xs md:text-sm font-medium text-gray-300 bg-gray-800/80 border border-gray-700/80 px-3 py-1.5 rounded-xl">
+                                            <i class="fa-solid fa-spinner fa-spin text-[var(--primary)]"></i>
+                                            <span>Loading rest...</span>
+                                        </div>
+                                    </div>
                                     <div class="flex flex-col md:flex-row gap-6 md:gap-8 mb-10">
                                         <div class="w-full md:w-1/3 lg:w-1/4 flex-shrink-0 mx-auto max-w-[220px] sm:max-w-[280px] md:max-w-none md:mx-0">
                                             <div class="rounded-2xl overflow-hidden shadow-sm relative border border-gray-800 mb-6 bg-gray-900 aspect-[2/3]">
@@ -3631,6 +3679,10 @@ async function renderPerson(id) {
                                         <div class="md:w-2/3 lg:w-3/4 mt-4 md:mt-0 px-2 md:px-0 w-full overflow-hidden">
                                             <h1 class="app-heading mb-4 truncate">${dTitle}</h1>
                                             
+                                            <div class="flex items-center gap-2.5 text-sm text-gray-300 mb-5">
+                                                <i class="fa-solid fa-spinner fa-spin text-[var(--primary)]"></i>
+                                                <span>Loading details...</span>
+                                            </div>
                                             <div class="flex gap-4 mb-6 animate-pulse border-b border-gray-800/50 pb-4">
                                                 <div class="h-6 bg-gray-800 rounded w-16"></div>
                                                 <div class="h-6 bg-gray-800 rounded w-20"></div>
@@ -3660,13 +3712,14 @@ async function renderPerson(id) {
                 els.content.innerHTML = optHtml || '';
                 if (optHtml) hasRenderedOptimistic = true; // Mark as true so we can kill the double-animation later
                 if (!optHtml) showLoader();
-                if (window.appNav) window.appNav.setSyncState('syncing');
             }
 
             // CRITICAL FIX: Force the browser to paint the Optimistic UI skeleton instantly 
             // BEFORE we block the main thread waiting for TMDB network responses.
             await new Promise(resolve => setTimeout(resolve, 0));
 
+            let detailBgError = false;
+            window.startBgSync();
             try {
                 if (location.hash !== currentHash) { hideLoader(); return; } // Abort if navigated away
                 const isEpisode = type === 'episode';
@@ -4892,7 +4945,6 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                         if (!hasRenderedCache || html !== cachedHtml) {
                             els.content.innerHTML = html;
                         }
-                        if (window.appNav) window.appNav.setSyncState('synced');
 
                     // Silently prefetch previous and next episodes in the background once current episode is loaded
                     if (isEpisode && showInfo) {
@@ -5423,6 +5475,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
             }, 600);
 
             } catch(e) { 
+                detailBgError = true;
                 console.error(e); 
                 showToast('Load error', 'error'); 
                 // Display a clear error screen if a legacy cache item fails to load because Trakt is blocked
@@ -5433,8 +5486,10 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                         <p class="text-gray-400 mb-8 leading-relaxed">This item could not be loaded. If you clicked an old link from your cache, it may be using a legacy Trakt ID that is no longer accessible. Please search for the item again to refresh it.</p>
                         <button onclick="history.back()" class="bg-gray-800 hover:bg-gray-700 text-white px-6 py-3 rounded-xl font-bold transition border border-gray-700 shadow-sm"><i class="fa-solid fa-arrow-left mr-2"></i> Go Back</button>
                     </div>`;
-            }              
-            hideLoader();
+            } finally {
+                window.finishBgSync(detailBgError);
+                hideLoader();
+            }
         } //
 
         let currentHistoryFilter = 'all'; 
@@ -8201,12 +8256,12 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                     }
 
                     if (bgTasks.length > 0) {
-                        if (window.appNav) window.appNav.setSyncState('syncing');
+                        window.startBgSync();
                         Promise.all(bgTasks).then(() => {
-                            if (window.appNav) window.appNav.setSyncState('synced');
+                            window.finishBgSync(false);
                         }).catch(err => {
                             console.error('Background log sync error:', err);
-                            if (window.appNav) window.appNav.setSyncState('error');
+                            window.finishBgSync(true);
                             showToast('Sync error saving log in background', 'error');
                         });
                     }
@@ -9210,6 +9265,8 @@ modalContent.addEventListener('touchend', () => {
 
             // 3. Run all Firestore & Trakt syncs in the background without blocking initial page render
             (async () => {
+                window.startBgSync();
+                let bgSyncError = false;
                 try {
                     const qHistory = query(collection(db, `users/${currentUser.uid}/history`), orderBy("watchedAt", "desc"), limit(200));
                     const traktSnap = await getDoc(doc(db, 'users', user.uid, 'services', 'trakt')).catch(() => null);
@@ -9229,6 +9286,8 @@ modalContent.addEventListener('touchend', () => {
                     // Single real-time listener for history sync (avoids duplicate getDocs read on boot)
                     let lastHistSig = window.globalHistoryCache.map(h => h._docId || h.watchedAt).slice(0, 20).join('|');
                     if (window.historyUnsubscribe) window.historyUnsubscribe();
+                    let resolveFirstHistory;
+                    const firstHistoryPromise = new Promise(resolve => { resolveFirstHistory = resolve; });
                     window.historyUnsubscribe = onSnapshot(
                         qHistory,
                         (snapshot) => {
@@ -9261,6 +9320,7 @@ modalContent.addEventListener('touchend', () => {
 
                             const isFirstSync = !window._initialHistorySynced;
                             window._initialHistorySynced = true;
+                            if (resolveFirstHistory) { resolveFirstHistory(); resolveFirstHistory = null; }
 
                             if (nextSig !== lastHistSig) {
                                 lastHistSig = nextSig;
@@ -9280,12 +9340,16 @@ modalContent.addEventListener('touchend', () => {
                                     loadUpNext();
                                 }
                             }
+                        },
+                        (err) => {
+                            console.warn("[Debug] History snapshot sync error:", err);
+                            if (resolveFirstHistory) { resolveFirstHistory(); resolveFirstHistory = null; }
                         }
                     );
 
                     const prevRatingsCount = userRatings.size;
                     const prevPlaybackCount = userPlayback.size;
-                    await Promise.all([syncUserRatings(), syncPlayback(), syncHiddenItems()]);
+                    await Promise.all([firstHistoryPromise, syncUserRatings(), syncPlayback(), syncHiddenItems()]);
 
                     // Only refresh Dashboard sections if playback or ratings actually changed from boot
                     if (userPlayback.size !== prevPlaybackCount && document.getElementById('up-next-container')) {
@@ -9295,7 +9359,10 @@ modalContent.addEventListener('touchend', () => {
                         loadLastWatched();
                     }
                 } catch (e) {
+                    bgSyncError = true;
                     console.warn("[Debug] Background startup sync warning:", e);
+                } finally {
+                    window.finishBgSync(bgSyncError);
                 }
             })();
         } else {
