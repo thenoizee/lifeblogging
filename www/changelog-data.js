@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v17.35.0-alpha",
+    date: "2026-12-07",
+    changes: [
+        "In Analyser (On-Demand Session App Data Loading): Added LIFEBLOGGING_APP_SOURCES normalizers and a Session App Sources bar (#session-app-sources-card / #session-app-pills) supporting 11 suite apps (HydrationTrackr, FoodTrackr, MoneyManagr, HealthManagr, JournalTrackr, BookTrackr, VidTrackr, PodTrackr, PlantTrackr, PetManagr, and TaskTrackr); apps are loaded on-demand per session via one-time getDocs() calls (loadAppSourceForSession()) with in-memory caching, visibility toggles, per-app refresh, Clear Session Apps (#unload-all-apps-btn), live loading progress (#data-loading-status), and read-only safeguards in startInlineValueEdit() and showDataModal() so zero extra Firestore reads occur unless selected.",
+        "In Analyser (Chart Insights, Aggregations & Cross-Collection Correlations): Added #chart-aggregation-select supporting Raw Data Points, Daily Sum, Daily Average, Weekly Average, Monthly Sum, and Cumulative Sum; added an Automated Insights panel (renderSmartInsights()) computing Recent Momentum (linear slope and recent-vs-prior % change), Weekly Rhythm (peak/low weekday and active day coverage), Extremes & Outliers (Z-score anomaly count), and Pair Synergy / Spread & Stability (Pearson r, R², and 1-day lag correlation); added 3 breakdown mini-charts (Day-of-Week #dow-chart, Time-of-Day #tod-chart, and Value Distribution #dist-chart); upgraded Cross-Collection Correlations and Auto-Discovery (buildDailyAttributeMatrix() + window.chartDiscoveredPair()) to work across all selected collections; added Copy Summary (#copy-insights-btn) and Export PNG (#export-chart-png-btn); and fixed chartDataPoints click-lookup, y1 axis visibility, and #chart-empty-state (with sw.js bumped to 2.0.28)."
+    ]
+},
+    {
     version: "v17.34.0-alpha",
     date: "2026-12-06",
     changes: [
