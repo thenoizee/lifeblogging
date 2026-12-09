@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.1.0-alpha",
+    date: "2026-12-09",
+    changes: [
+        "In MoneyManagr (Planner Hierarchy, Pot-Fund-Holding Linking & Cash Holdings): Reordered the Savings & Investments Planner (#tab-content-planner) sections and focus pills into a unified 1. Income & Rule -> 2. Account Pots -> 3. Platform Funds -> 4. Portfolio & Holdings -> 5. Goals & Simulator workflow; enforced a strict Account Pot -> Platform Fund -> Holding hierarchy where Platform Funds (#fund-modal) require an existing Account Pot (auto-filling read-only Platform/Wrapper Type plus frequency/DD defaults, with a + New Pot shortcut and z-index: 138 stacking) and Investment Holdings (#holding-modal) require selecting an unassigned Platform Fund (hiding already-assigned funds and auto-filling read-only Asset Name, Ticker, Pot, and Asset Class, with a + New Fund shortcut); moved Ticker (#fund-ticker) onto Platform Funds and displayed it in renderFunds() and renderHoldingsAndAllocation(); added + Add Cash Holding (openCashHoldingModal()) to record uninvested cash inside an Account Pot without needing a Platform Fund; eliminated pot/holding wealth double-counting via getPlannerWealthBreakdown(), added an Include Cash/Savings Pots toggle (#alloc-include-savings-pots) on the Asset Allocation chart, linked Savings Goals (#goal-pot-id) to Account Pots with live balance/contribution sync, added + Holding and -> Holding bridge buttons plus pot-holding sync badges in renderAllocations(), and kept all Planner views synchronized across Firestore onSnapshot listeners.",
+        "In MoneyManagr (Home Inbox, Rules & Syntax Fixes): Added a same-account transfer guard (fromId === toId) and subscription frequency support (weekly/monthly/yearly) in applyCategorization(); updated auto-categorization rules to save and restore transfer/save source (bankId) and destination (toId) accounts in openActionModal(); added linked-entity warnings when deleting an Account Pot in deleteAllocation(); and fixed two syntax errors in index.html (a stray script fragment at line 124 and clipped table header markup inside renderFunds())."
+    ]
+},
+    {
     version: "v18.0.0-alpha",
     date: "2026-12-09",
     changes: [
