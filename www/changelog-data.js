@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.0.0-alpha",
+    date: "2026-12-09",
+    changes: [
+        "In Suite-Wide Offline & PWA Reliability (SharedNav & sw.js): Added suite-wide online/offline detection in SharedNav.initNetworkStatus() driving a live #nav-offline-pill in the shared header, dispatching app:network-change events, showing transition toasts when going offline or reconnecting, and adding an 'offline' state to setSyncState(); centralized Service Worker registration into SharedNav.initServiceWorker() (removing 28 duplicate inline registration blocks across sub-apps and the Hub while preserving standalone registration on Dashboard and NoteTrackr), and added updatefound/controllerchange listeners that surface a non-intrusive 'New suite update available' Reload toast via showToast() (with sw.js bumped to 2.1.0).",
+        "In Suite-Wide Modal UX & Dialog Unification (SharedNav & Analyser): Added SharedNav.initGlobalModalShortcuts() to track last non-modal focus and close the topmost visible .app-modal-backdrop / .modal on Escape (delegating to app close buttons when present and restoring focus afterward); and migrated the last remaining native window.confirm() call in Analyser (delete data point) to window.appConfirm() from shared-dialog.js."
+    ]
+},
+    {
     version: "v17.37.0-alpha",
     date: "2026-12-09",
     changes: [

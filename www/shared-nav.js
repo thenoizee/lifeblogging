@@ -151,6 +151,15 @@ export class AppNavigation {
         // Fetch and display Service Worker version
         this.displayServiceWorkerVersion();
 
+        // Central Service Worker registration & update toast
+        this.initServiceWorker();
+
+        // Suite-wide online/offline indicator & event dispatch
+        this.initNetworkStatus();
+
+        // Global Escape-to-close for app modals with focus return
+        this.initGlobalModalShortcuts();
+
         // Initialize Global Command Palette
         this.initCommandPalette();
 
@@ -897,6 +906,11 @@ export class AppNavigation {
                                     class="bg-gray-100 dark:bg-gray-800/80 border-none text-gray-600 dark:text-gray-300 text-[11px] md:text-xs rounded-lg py-1 pl-7 pr-2 md:py-1.5 w-24 sm:w-28 lg:w-36 xl:w-48 focus:w-32 sm:focus:w-36 lg:focus:w-44 xl:focus:w-52 focus:ring-2 focus:ring-${this.themeColor}-500 focus:outline-none transition-all min-w-0">
                             </div>
                             ` : ''}
+
+                            <div id="nav-offline-pill" class="hidden items-center gap-1 mr-0.5 sm:mr-1 px-2 py-0.5 sm:py-1 rounded-full text-[10px] md:text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border border-amber-200/80 dark:border-amber-700/60 shrink-0" title="You are offline. Changes will sync when reconnected.">
+                                <i class="fa-solid fa-wifi text-[10px] opacity-75"></i>
+                                <span>Offline</span>
+                            </div>
 
                             <div id="nav-sync-indicator" class="hidden items-center gap-1 mr-1 md:mr-2 px-2 md:px-3 py-1 rounded-full text-[10px] md:text-xs font-medium transition-colors shrink-0 cursor-pointer" title="Sync Status"></div>
 
@@ -1657,6 +1671,11 @@ export class AppNavigation {
                 defaultMessage = 'Sync Error';
                 indicator.classList.add('bg-red-100', 'text-red-800', 'dark:bg-red-900/50', 'dark:text-red-300');
                 break;
+            case 'offline':
+                iconHtml = '<i class="fa-solid fa-wifi text-[10px] opacity-75"></i>';
+                defaultMessage = 'Offline';
+                indicator.classList.add('bg-amber-100', 'text-amber-800', 'dark:bg-amber-900/50', 'dark:text-amber-300');
+                break;
             default:
                 indicator.classList.add('hidden');
                 return;
@@ -1740,6 +1759,145 @@ export class AppNavigation {
                     el.style.display = 'none';
                 }
             }, 300);
+        });
+    }
+
+    initServiceWorker() {
+        if (!('serviceWorker' in navigator)) return;
+
+        const notifyUpdateAvailable = () => {
+            if (this._swUpdateToastShown) return;
+            this._swUpdateToastShown = true;
+            this.showToast('New suite update available', 'success', {
+                icon: 'fa-sparkles text-indigo-400',
+                duration: 12000,
+                action: {
+                    text: 'Reload',
+                    onClick: () => window.location.reload()
+                }
+            });
+        };
+
+        const hadController = !!navigator.serviceWorker.controller;
+
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (hadController) {
+                notifyUpdateAvailable();
+            }
+        });
+
+        const register = () => {
+            navigator.serviceWorker.register('/sw.js').then((reg) => {
+                reg.addEventListener('updatefound', () => {
+                    const newWorker = reg.installing;
+                    if (!newWorker) return;
+                    newWorker.addEventListener('statechange', () => {
+                        if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                            notifyUpdateAvailable();
+                        }
+                    });
+                });
+            }).catch((err) => {
+                console.warn('[SharedNav] Service Worker registration failed:', err);
+            });
+        };
+
+        if (document.readyState === 'complete') {
+            register();
+        } else {
+            window.addEventListener('load', register, { once: true });
+        }
+    }
+
+    initNetworkStatus() {
+        const updateNetworkUI = (isOnline, isTransition = false) => {
+            const pill = document.getElementById('nav-offline-pill');
+            if (pill) {
+                if (isOnline) {
+                    pill.classList.add('hidden');
+                    pill.classList.remove('flex');
+                } else {
+                    pill.classList.remove('hidden');
+                    pill.classList.add('flex');
+                }
+            }
+
+            window.dispatchEvent(new CustomEvent('app:network-change', { detail: { online: isOnline } }));
+
+            if (isTransition) {
+                if (isOnline) {
+                    this.showToast('Back online — syncing changes', 'success', {
+                        icon: 'fa-wifi text-emerald-400',
+                        duration: 2500
+                    });
+                } else {
+                    this.showToast('You are offline — changes saved locally', 'error', {
+                        icon: 'fa-triangle-exclamation text-amber-400',
+                        duration: 3500
+                    });
+                }
+            }
+        };
+
+        updateNetworkUI(navigator.onLine, false);
+        window.addEventListener('online', () => updateNetworkUI(true, true));
+        window.addEventListener('offline', () => updateNetworkUI(false, true));
+    }
+
+    initGlobalModalShortcuts() {
+        let lastNonModalFocus = null;
+
+        document.addEventListener('focusin', (e) => {
+            const target = e.target;
+            if (target && typeof target.closest === 'function' && !target.closest('.app-modal-backdrop, .modal')) {
+                lastNonModalFocus = target;
+            }
+        }, true);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
+
+            // Let shared-dialog.js and the Command Palette handle their own Escape
+            const sharedDialog = document.getElementById('shared-app-dialog-modal');
+            if (sharedDialog && !sharedDialog.classList.contains('hidden')) return;
+            const cmdModal = document.getElementById('nav-command-modal');
+            if (cmdModal && !cmdModal.classList.contains('hidden')) return;
+
+            const candidates = Array.from(document.querySelectorAll('.app-modal-backdrop, .modal')).filter((el) => {
+                if (el.id === 'shared-app-dialog-modal' || el.id === 'nav-command-modal') return false;
+                if (el.classList.contains('hidden')) return false;
+                if (el.getAttribute('aria-hidden') === 'true') return false;
+                const style = window.getComputedStyle(el);
+                return style.display !== 'none' && style.visibility !== 'hidden';
+            });
+
+            if (candidates.length === 0) return;
+
+            // Pick topmost modal by z-index, breaking ties by DOM order
+            candidates.sort((a, b) => {
+                const za = parseInt(window.getComputedStyle(a).zIndex, 10) || 0;
+                const zb = parseInt(window.getComputedStyle(b).zIndex, 10) || 0;
+                return za - zb;
+            });
+
+            const topModal = candidates[candidates.length - 1];
+            const closeBtn = topModal.querySelector('[data-modal-close], .app-modal-close, .close-btn, [id*="close" i], [aria-label*="close" i], [title*="close" i]');
+
+            if (closeBtn && typeof closeBtn.click === 'function') {
+                closeBtn.click();
+            } else {
+                topModal.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+                if (!topModal.classList.contains('hidden') && window.getComputedStyle(topModal).display !== 'none') {
+                    topModal.classList.add('hidden');
+                    topModal.style.display = 'none';
+                }
+            }
+
+            if (lastNonModalFocus && lastNonModalFocus.isConnected && typeof lastNonModalFocus.focus === 'function') {
+                setTimeout(() => {
+                    try { lastNonModalFocus.focus(); } catch (_) {}
+                }, 20);
+            }
         });
     }
 }
