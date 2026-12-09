@@ -1259,6 +1259,7 @@ window.addEventListener('WidgetAction', (e) => {
                 } else {
                     const loaderEl = document.getElementById('app-loader');
                     if (loaderEl) loaderEl.classList.add('hidden');
+                    if (window.updateSyncStatus) window.updateSyncStatus('idle');
                     document.getElementById('login-overlay').classList.remove('hidden');
                 }
             }
@@ -1453,20 +1454,20 @@ window.addEventListener('WidgetAction', (e) => {
         if(el) el.classList.remove('hidden'); 
     }
 }
-function hideLoader() { 
+function hideLoader(status = 'success') { 
     if (window.hideLoader) {
         window.hideLoader();
-        return;
+    } else {
+        const el = document.getElementById('app-loader');
+        if (el && !el.classList.contains('hidden')) {
+            el.classList.add('opacity-0');
+            setTimeout(() => {
+                el.classList.add('hidden');
+                el.classList.remove('opacity-0'); // reset for next time
+            }, 500);
+        }
     }
-    const el = document.getElementById('app-loader');
-    if (el && !el.classList.contains('hidden')) {
-        el.classList.add('opacity-0');
-        setTimeout(() => {
-            el.classList.add('hidden');
-            el.classList.remove('opacity-0'); // reset for next time
-        }, 500);
-    }
-    window.updateSyncStatus('success');
+    window.updateSyncStatus(status);
 }
         const showToast = (msg, type = 'success', actionText = null, actionCallback = null) => {
             if (window.haptic) window.haptic(type === 'error' ? [50, 50, 50] : 30);
@@ -2010,24 +2011,29 @@ window.updateSyncStatus = (status) => {
     if (status === 'syncing') {
         el.className = `${baseClasses} bg-blue-900/30 border-blue-500/30 text-blue-400`;
         el.innerHTML = '<i class="fa-solid fa-arrows-rotate fa-spin"></i>'; 
+        el.title = 'Syncing...';
     } else if (status === 'success') {
         el.className = `${baseClasses} bg-green-900/30 border-green-500/30 text-green-400`;
         el.innerHTML = '<i class="fa-solid fa-check"></i>';
+        el.title = 'Synced';
         
         // Return to idle state after 3 seconds instead of hiding
         setTimeout(() => {
             if(el.innerHTML.includes('fa-check')) {
                 el.className = `${baseClasses} bg-gray-200/50 dark:bg-gray-700/50 border-gray-300/50 dark:border-gray-600/50 text-gray-500 dark:text-gray-400`;
                 el.innerHTML = '<i class="fa-solid fa-cloud"></i>';
+                el.title = 'Synced (Idle)';
             }
         }, 3000);
     } else if (status === 'error') {
         el.className = `${baseClasses} bg-red-900/30 border-red-500/30 text-red-400`;
         el.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i>';
+        el.title = 'Sync Error';
     } else {
         // Default / Idle
         el.className = `${baseClasses} bg-gray-200/50 dark:bg-gray-700/50 border-gray-300/50 dark:border-gray-600/50 text-gray-500 dark:text-gray-400`;
         el.innerHTML = '<i class="fa-solid fa-cloud"></i>';
+        el.title = 'Cloud Sync Ready';
     }
 };
 
@@ -2640,7 +2646,7 @@ const getCacheSignature = (cache) => {
 const fetchAllData = async () => {
     if (!navigator.onLine) {
         console.log("[TaskTrackr Debug] Offline. Skipping API fetch to preserve cache.");
-        hideLoader();
+        hideLoader('idle');
         return;
     }
 
@@ -2658,6 +2664,8 @@ const fetchAllData = async () => {
     }
 
     window._fetchAllDataPromise = (async () => {
+        let hadError = false;
+        window.updateSyncStatus('syncing');
         try {
             const oldProjSig = getProjectSignature(projectMap);
 
@@ -2987,9 +2995,12 @@ const fetchAllData = async () => {
                     window.closeSidePane();
                 }
             }
+        } catch (err) {
+            hadError = true;
+            console.error("[TaskTrackr Debug] fetchAllData failed:", err);
         } finally {
             window._fetchAllDataPromise = null;
-            hideLoader();
+            hideLoader(hadError ? 'error' : 'success');
         }
     })();
 

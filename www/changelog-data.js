@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v17.37.0-alpha",
+    date: "2026-12-09",
+    changes: [
+        "In TaskTrackr (Sync Indicator & Loader Lifecycle): Fixed #sync-indicator getting stuck on the spinning arrows-rotate icon after background syncs because hideLoader() returned early when SharedNav's window.hideLoader was present without calling window.updateSyncStatus(); updated hideLoader(status) to always report final sync status ('success', 'error', or 'idle' when offline), added 'syncing' / error / idle handling around fetchAllData() and signed-out states, and added status tooltips to #sync-indicator.",
+        "In VidTrackr (Partially Watched Consistency & History Tab Centering): Fixed partially watched progress appearing inconsistently by hydrating userPlayback from localStorage (vidtrackr_playback_cache_v1) at boot, introducing findPlayback() and string-normalized keys so TMDB IDs and composite episode IDs (show-season-episode) no longer fail or collide under parseInt(), updating syncPlayback() to swap atomically without clearing userPlayback mid-fetch while preserving traktPlaybackId, fixing removeProgress() to delete from both Trakt and Firebase, and refreshing active #history-resume-section and #detail views after boot sync or scrobble updates; and centered the History tab by wrapping the header, #history-resume-section, #history-list-container, and pagination in a unified max-w-5xl mx-auto container with centered filter controls and null-safe show title fallbacks."
+    ]
+},
+    {
     version: "v17.36.0-alpha",
     date: "2026-12-08",
     changes: [

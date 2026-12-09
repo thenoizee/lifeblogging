@@ -515,6 +515,63 @@ const PLACEHOLDER_IMG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000
         has: (key) => userRatingDetails.has(key)
     };
     let userPlayback = new Map();
+    try {
+        const cachedPb = JSON.parse(localStorage.getItem('vidtrackr_playback_cache_v1') || '[]');
+        if (Array.isArray(cachedPb)) {
+            cachedPb.forEach(([k, v]) => {
+                if (k && v) userPlayback.set(String(k), v);
+            });
+        }
+    } catch (e) {}
+
+    function savePlaybackCache() {
+        try {
+            localStorage.setItem('vidtrackr_playback_cache_v1', JSON.stringify(Array.from(userPlayback.entries())));
+        } catch (e) {}
+    }
+
+    function getPlaybackSignature() {
+        return Array.from(userPlayback.entries())
+            .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+            .map(([k, v]) => `${k}:${Math.round(v?.progress || 0)}:${v?.paused_at || ''}`)
+            .join('|');
+    }
+
+    function findPlayback(id, item = null, canonicalId = null) {
+        const candidates = [];
+        if (canonicalId) candidates.push(String(canonicalId));
+        if (id !== undefined && id !== null) {
+            candidates.push(String(id));
+            const num = Number(id);
+            if (!isNaN(num) && String(num) === String(id)) candidates.push(num);
+        }
+        if (item?.ids?.trakt !== undefined && item?.ids?.trakt !== null) {
+            candidates.push(String(item.ids.trakt));
+            const num = Number(item.ids.trakt);
+            if (!isNaN(num)) candidates.push(num);
+        }
+        if (item?.id !== undefined && item?.id !== null) {
+            candidates.push(String(item.id));
+        }
+        // Only check TMDB ID for movies to avoid show/episode collisions
+        const isEp = !!(item?.season !== undefined || item?.season_number !== undefined || item?.episode_number !== undefined);
+        if (!isEp && item?.ids?.tmdb !== undefined && item?.ids?.tmdb !== null) {
+            candidates.push(String(item.ids.tmdb));
+            const num = Number(item.ids.tmdb);
+            if (!isNaN(num)) candidates.push(num);
+        }
+        for (const key of candidates) {
+            if (key && userPlayback.has(key)) return userPlayback.get(key);
+        }
+        // Fallback: scan values in case stored under a different ID format (e.g., traktId vs canonicalId)
+        const targetTrakt = item?.ids?.trakt ? String(item.ids.trakt) : null;
+        for (const pb of userPlayback.values()) {
+            const media = pb.type === 'episode' ? pb.episode : pb.movie;
+            if (targetTrakt && media?.ids?.trakt && String(media.ids.trakt) === targetTrakt) return pb;
+            if (canonicalId && media?.ids?.trakt && String(media.ids.trakt) === String(canonicalId)) return pb;
+        }
+        return null;
+    }
     let historyPage = 1;
     let isFetchingHistory = false;
     let lastHistoryFetch = 0; // <--- ADD THIS
@@ -1861,7 +1918,7 @@ if (headerRight) {
             selectedDate = new Date().toISOString();
 
             if(item.runtime) {
-                const existing = userPlayback.get(parseInt(item.ids.trakt));
+                const existing = findPlayback(item.ids?.trakt || item.id, item);
                 const slider = document.getElementById('progress-slider');
                 let currentPct = 0;
                 if(existing) {
@@ -1933,18 +1990,38 @@ if (headerRight) {
 
         window.loadUpNext = loadUpNext;
 
-        window.removeProgress = async (playbackId) => {
+        window.removeProgress = async (playbackId, mapKey = null) => {
             if(!(await window.appConfirm('Drop this item from your "Continue Watching" list?', 'Drop Progress', 'Drop', true))) return;
-            const btn = document.querySelector(`button[onclick*="${playbackId}"]`);
+            const btn = document.querySelector(`button[onclick*="removeProgress"][onclick*="${playbackId}"]`);
             if(btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
             try {
-                if (traktAccessToken && primaryDataSource === 'trakt') {
-                    await fetch(`${TRAKT_API_URL}/sync/playback/${playbackId}`, { method: 'DELETE', headers: traktHeader() });
+                // Locate the exact entry in userPlayback by mapKey or by matching id/traktPlaybackId
+                let resolvedKey = mapKey ? String(mapKey) : null;
+                let entry = resolvedKey ? userPlayback.get(resolvedKey) : null;
+                if (!entry) {
+                    for (const [k, v] of userPlayback.entries()) {
+                        if (String(k) === String(playbackId) || String(v.id) === String(playbackId) || String(v.traktPlaybackId) === String(playbackId)) {
+                            resolvedKey = String(k);
+                            entry = v;
+                            break;
+                        }
+                    }
+                }
+
+                const traktDeleteId = entry?.traktPlaybackId || (entry && String(entry.id) !== resolvedKey ? entry.id : playbackId);
+                if (traktAccessToken && primaryDataSource === 'trakt' && traktDeleteId) {
+                    await fetch(`${TRAKT_API_URL}/sync/playback/${traktDeleteId}`, { method: 'DELETE', headers: traktHeader() }).catch(() => {});
                 }
                 if (currentUser) {
-                    await deleteDoc(doc(db, `users/${currentUser.uid}/playback`, String(playbackId)));
+                    if (resolvedKey) await deleteDoc(doc(db, `users/${currentUser.uid}/playback`, resolvedKey)).catch(() => {});
+                    if (String(playbackId) && String(playbackId) !== resolvedKey) {
+                        await deleteDoc(doc(db, `users/${currentUser.uid}/playback`, String(playbackId))).catch(() => {});
+                    }
                 }
+                if (resolvedKey) userPlayback.delete(resolvedKey);
+                userPlayback.delete(String(playbackId));
                 userPlayback.delete(parseInt(playbackId));
+                savePlaybackCache();
                 showToast('Item dropped successfully');
                 localStorage.removeItem('vidtrackr_smart_up_next_local_v5');
                 localStorage.removeItem('vidtrackr_smart_up_next_local_v5_timestamp');
@@ -2573,8 +2650,10 @@ async function runSmart(cacheKey, fetcherFn, rendererFn, ttlMs = 120000) { // 2 
 
         // --- Sync Playback / Progress with Guard ---
         async function syncPlayback() {
-            userPlayback.clear();
-            
+            const nextPlayback = new Map();
+            let traktSynced = false;
+            let firebaseSynced = false;
+
             // 1. Sync from Trakt
             if (traktAccessToken && primaryDataSource === 'trakt') {
                 try {
@@ -2582,20 +2661,39 @@ async function runSmart(cacheKey, fetcherFn, rendererFn, ttlMs = 120000) { // 2 
                         fetchDirect('/sync/playback/movies?limit=50'),
                         fetchDirect('/sync/playback/episodes?limit=50')
                     ]);
-                    movies.forEach(p => userPlayback.set(p.movie.ids.trakt, p));
-                    episodes.forEach(p => userPlayback.set(p.episode.ids.trakt, p));
+                    (movies || []).forEach(p => {
+                        const key = p.movie?.ids?.trakt ? String(p.movie.ids.trakt) : null;
+                        if (key) nextPlayback.set(key, { ...p, _key: key, traktPlaybackId: p.id });
+                    });
+                    (episodes || []).forEach(p => {
+                        const key = p.episode?.ids?.trakt ? String(p.episode.ids.trakt) : null;
+                        if (key) nextPlayback.set(key, { ...p, _key: key, traktPlaybackId: p.id });
+                    });
+                    traktSynced = true;
                 } catch(e) { console.warn("Could not sync Trakt playback", e); }
             }
-            
+
             // 2. Sync from Firebase (Local)
             if (currentUser) {
                 try {
                     const snap = await getDocs(collection(db, `users/${currentUser.uid}/playback`));
-                    snap.forEach(doc => {
-                        // Firebase overrides Trakt if conflict to prioritize local edits
-                        userPlayback.set(parseInt(doc.id), doc.data());
+                    snap.forEach(docSnap => {
+                        const key = String(docSnap.id);
+                        const existing = nextPlayback.get(key);
+                        // Firebase overrides Trakt if conflict to prioritize local edits, while preserving traktPlaybackId
+                        nextPlayback.set(key, {
+                            ...docSnap.data(),
+                            _key: key,
+                            ...(existing?.traktPlaybackId ? { traktPlaybackId: existing.traktPlaybackId } : {})
+                        });
                     });
+                    firebaseSynced = true;
                 } catch(e) { console.warn("Could not sync Firebase playback", e); }
+            }
+
+            if (traktSynced || firebaseSynced) {
+                userPlayback = nextPlayback;
+                savePlaybackCache();
             }
         }
 
@@ -4172,7 +4270,7 @@ let listsIn = [];
                 const isGloballyHidden = hiddenArr.some(h => String(h.id) === String(canonicalId) && h.type === type);
 
                 // Playback Progress Logic
-                const playback = userPlayback.get(parseInt(id));
+                const playback = findPlayback(id, item, canonicalId);
                 let progressHtml = '';
                 if (playback) {
                     const jsonStr = JSON.stringify({
@@ -4181,6 +4279,7 @@ let listsIn = [];
                         type: type, 
                         runtime: item.runtime
                     }).replace(/'/g, "&apos;");
+                    const pbKey = String(playback._key || item.ids?.trakt || canonicalId || id).replace(/'/g, "\\'");
 
                     progressHtml = `
                     <div class="mb-6 bg-gray-800/50 rounded-xl p-4 border border-blue-500/30 flex flex-col gap-3 shadow-[0_0_20px_rgba(59,130,246,0.1)]">
@@ -4199,7 +4298,7 @@ let listsIn = [];
                          <div class="flex gap-2 justify-end pt-2 border-t border-gray-700/50">
                              <button onclick="window.rateDirect(${item.ids.trakt}, '${type}', 10)" class="bg-gray-700 hover:bg-green-600 text-white text-xs px-4 py-2 rounded-xl transition font-bold shadow flex items-center gap-2" title="Mark Fully Watched"><i class="fa-solid fa-check"></i> Finish</button>
                              <button onclick='window.openScrobbleModal(${jsonStr})' class="bg-blue-600/20 hover:bg-blue-600 text-blue-400 hover:text-white text-xs font-bold px-4 py-2 rounded-xl border border-blue-600/30 transition flex items-center gap-2"><i class="fa-solid fa-sliders"></i> Update Progress</button>
-                             <button onclick="window.removeProgress(${playback.id})" class="bg-gray-700 hover:bg-red-600 text-white text-xs px-3 py-2 rounded-xl transition font-bold shadow" title="Drop / Remove"><i class="fa-solid fa-xmark"></i></button>
+                             <button onclick="window.removeProgress('${playback.id}', '${pbKey}')" class="bg-gray-700 hover:bg-red-600 text-white text-xs px-3 py-2 rounded-xl transition font-bold shadow" title="Drop / Remove"><i class="fa-solid fa-xmark"></i></button>
                          </div>
                     </div>`;
                 }
@@ -4284,7 +4383,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
 
                 // Badge Logic (Watched / Skipped / Partially Watched)
                 const plays = item.user_data?.plays || history.length || 0;
-                const hasPartial = userPlayback.has(parseInt(id));
+                const hasPartial = !!playback;
                 let statusBadge = '';
 
                 if (isSkipped) {
@@ -5313,7 +5412,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                         }).join('') + `</div>`
                                         : '';
 
-                                    const epPlayback = userPlayback.get(parseInt(ep.ids.trakt));
+                                    const epPlayback = findPlayback(ep.ids?.trakt || ep.id, ep);
                                     const pbThumbBar = epPlayback ? `<div class="absolute bottom-0 left-0 right-0 h-1.5 bg-black/70"><div class="bg-blue-500 h-full" style="width: ${epPlayback.progress}%"></div></div>` : '';
                                     const pbText = epPlayback ? `<span class="text-[10px] text-blue-400 font-bold">${Math.round(epPlayback.progress)}% resumed</span>` : '';
 
@@ -5713,15 +5812,16 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
         function renderHistory(page = 1) {
             if (page === 1) { 
     els.content.innerHTML = `
+    <div class="max-w-5xl mx-auto">
     <div class="flex flex-col xl:flex-row justify-between items-center mb-6 mt-4 gap-4">
         <h2 class="app-section-title flex items-center gap-3"><i class="fa-solid fa-clock-rotate-left text-[var(--primary)] opacity-80"></i> Watch History</h2>
-        <div class="flex flex-col md:flex-row gap-3 w-full xl:w-auto">
+        <div class="flex flex-col md:flex-row justify-center items-center gap-3 w-full xl:w-auto">
             <div class="flex items-center bg-gray-900 border border-gray-700 rounded-xl px-3 py-1 shadow-inner relative min-w-[150px] flex-shrink-0">
                 <i class="fa-solid fa-calendar-days text-gray-500 absolute left-3"></i>
                 <input type="month" value="${currentHistoryPeriod}" onchange="window.setHistoryPeriodFilter(this.value)" class="bg-transparent text-sm font-bold outline-none text-gray-300 w-full pl-6 pr-4 py-1.5 cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:cursor-pointer" title="Filter by Month">
                 ${currentHistoryPeriod ? `<button onclick="window.setHistoryPeriodFilter('')" class="absolute right-3 text-gray-500 hover:text-red-500 bg-gray-900 z-10"><i class="fa-solid fa-xmark"></i></button>` : ''}
             </div>
-            <div class="flex bg-gray-900 p-1 rounded-xl border border-gray-700 shadow-inner overflow-x-auto w-full md:w-auto hide-scroll">
+            <div class="flex bg-gray-900 p-1 rounded-xl border border-gray-700 shadow-inner overflow-x-auto w-fit max-w-full mx-auto md:mx-0 hide-scroll">
                 <button onclick="window.setHistoryFilter('all')" class="px-5 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${currentHistoryFilter === 'all' ? 'bg-[var(--primary)] text-white shadow-md' : 'text-gray-400 hover:text-white hover:bg-gray-800'}">All History</button>
                 <button onclick="window.setHistoryFilter('movies')" class="px-5 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${currentHistoryFilter === 'movies' ? 'bg-[var(--primary)] text-white shadow-md' : 'text-gray-400 hover:text-white hover:bg-gray-800'}"><i class="fa-solid fa-film mr-1"></i> Movies</button>
                 <button onclick="window.setHistoryFilter('episodes')" class="px-5 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${currentHistoryFilter === 'episodes' ? 'bg-[var(--primary)] text-white shadow-md' : 'text-gray-400 hover:text-white hover:bg-gray-800'}"><i class="fa-solid fa-tv mr-1"></i> Episodes</button>
@@ -5732,8 +5832,9 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
     </div>
     
     <div id="history-resume-section" class="mb-10 hidden animate-fade"></div>
-    <div id="history-list-container" class="space-y-1 max-w-4xl mx-auto"></div>
-    <div id="load-more-container" class="text-center mt-8 pb-8"></div>`;
+    <div id="history-list-container" class="space-y-1 w-full"></div>
+    <div id="load-more-container" class="text-center mt-8 pb-8"></div>
+    </div>`;
     
     // Logic to populate resume section
     if (userPlayback.size > 0) {
@@ -5747,12 +5848,24 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                 </h3>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     ${items.map(item => {
-                            const isMovie = item.type === 'movie';
-                            const data = isMovie ? item.movie : item.episode;
-                            const title = isMovie ? data.title : `${item.show.title}: ${data.title}`;
+                            const isMovie = item.type === 'movie' || !!item.movie;
+                            const data = isMovie ? (item.movie || {}) : (item.episode || {});
+                            const itemTitle = data.title || data.name || 'Untitled';
+                            const showTitle = item.show?.title || item.show?.name || data.show?.title || 'TV Show';
+                            const title = isMovie ? itemTitle : `${showTitle}: ${itemTitle}`;
+                            const navId = (primaryDataSource === 'tmdb')
+                                ? (data.ids?.tmdb || data.ids?.trakt || data.id || item.id)
+                                : (data.ids?.trakt || data.id || data.ids?.tmdb || item.id);
+                            let navHash = `#detail/${isMovie ? 'movie' : 'episode'}/${navId}`;
+                            if (!isMovie) {
+                                const sId = item.show?.ids?.tmdb || item.show?.ids?.trakt || item.show?.id || data.show?.ids?.tmdb;
+                                const s = data.season ?? data.season_number;
+                                const e = data.number ?? data.episode_number;
+                                if (sId && s !== undefined && e !== undefined) navHash = `#detail/episode/${sId}-${s}-${e}`;
+                            }
                             const img = getImage(item, null, true);
                             return `
-                            <div class="card p-3 rounded-xl flex items-center gap-4 border border-blue-900/30 bg-gradient-to-r from-blue-900/10 to-transparent cursor-pointer hover:border-blue-500/50 transition group" onclick="location.hash='#detail/${item.type}/${data.ids.trakt}'">
+                            <div class="card p-3 rounded-xl flex items-center gap-4 border border-blue-900/30 bg-gradient-to-r from-blue-900/10 to-transparent cursor-pointer hover:border-blue-500/50 transition group" onclick="location.hash='${navHash}'">
                                 <div class="w-20 h-12 rounded-lg overflow-hidden relative flex-shrink-0 bg-gray-900 shadow-sm">
                                     <img src="${img}" class="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition">
                                     <div class="absolute bottom-0 w-full h-1 bg-gray-700"><div class="bg-blue-500 h-full shadow-[0_0_5px_#3b82f6]" style="width: ${item.progress}%"></div></div>
@@ -5761,7 +5874,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                     <p class="font-bold text-sm truncate text-blue-100 group-hover:text-white transition">${title}</p>
                                     <p class="text-xs text-blue-400 font-mono">${Math.round(item.progress)}% Watched</p>
                                 </div>
-                                <button class="scrobble-btn text-xs bg-gray-800 hover:bg-white hover:text-black px-3 py-2 rounded-xl font-bold transition shadow-md border border-gray-700" onclick="event.stopPropagation()" data-json='${JSON.stringify({ids: data.ids, title: title, type: item.type, runtime: data.runtime}).replace(/'/g, "&apos;")}' data-type="${item.type}">Update</button>
+                                <button class="scrobble-btn text-xs bg-gray-800 hover:bg-white hover:text-black px-3 py-2 rounded-xl font-bold transition shadow-md border border-gray-700" onclick="event.stopPropagation()" data-json='${JSON.stringify({ids: data.ids || { trakt: item.id }, title: title, type: isMovie ? 'movie' : 'episode', runtime: data.runtime || 0}).replace(/'/g, "&apos;")}' data-type="${isMovie ? 'movie' : 'episode'}">Update</button>
                             </div>`
                     }).join('')}
                 </div>`;
@@ -6082,7 +6195,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                         ${actionBadge}
                                     </div>
                                     <div class="flex items-center gap-1.5 shrink-0 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition">
-                                        <button class="text-xs bg-gray-800 text-yellow-400 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl hover:bg-yellow-500 hover:text-black transition shadow border border-gray-700 hover:border-yellow-500 flex items-center justify-center" onclick="event.stopPropagation(); window.openQuickRate('${navId}', '${type}', '${(type === 'episode' ? item.show.title + ': ' + epTitle : movieTitle).replace(/'/g, "\\'").replace(/"/g, '&quot;')}', true)" title="Edit Rating"><i class="fa-solid fa-star"></i></button>
+                                        <button class="text-xs bg-gray-800 text-yellow-400 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl hover:bg-yellow-500 hover:text-black transition shadow border border-gray-700 hover:border-yellow-500 flex items-center justify-center" onclick="event.stopPropagation(); window.openQuickRate('${navId}', '${type}', '${(type === 'episode' ? (item.show?.title || 'TV Show') + ': ' + epTitle : movieTitle).replace(/'/g, "\\'").replace(/"/g, '&quot;')}', true)" title="Edit Rating"><i class="fa-solid fa-star"></i></button>
                                         <button class="text-xs bg-red-900/20 text-red-400 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl hover:bg-red-600 hover:text-white transition shadow border border-red-900/30 hover:border-red-600 flex items-center justify-center" onclick="event.stopPropagation(); window.deleteHistoryItem('${item.id}', '${navId}', '${type}', this)" title="Delete"><i class="fa-solid fa-trash"></i></button>
                                     </div>
                                 </div>
@@ -8231,17 +8344,38 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                     const passedRating = (actionType === 'rate-log') ? rating : null;
                     
                     // A. Log to your independent Firebase database (optimistic RAM update + non-blocking write)
+                    const pbKey = String(traktId);
                     if (progress < 100 && currentUser) {
-                        const pbPayload = { id: traktId, progress: progress, type: type, paused_at: new Date().toISOString(), [type === 'episode' ? 'episode' : 'movie']: currentModalItem.item, show: currentModalItem.item.show || null };
-                        userPlayback.set(parseInt(traktId), pbPayload);
-                        bgTasks.push(setDoc(doc(db, `users/${currentUser.uid}/playback`, String(traktId)), pbPayload));
+                        const existingPb = findPlayback(traktId, currentModalItem.item);
+                        const pbPayload = {
+                            id: traktId,
+                            _key: pbKey,
+                            ...(existingPb?.traktPlaybackId ? { traktPlaybackId: existingPb.traktPlaybackId } : {}),
+                            progress: progress,
+                            type: type,
+                            paused_at: new Date().toISOString(),
+                            [type === 'episode' ? 'episode' : 'movie']: currentModalItem.item,
+                            show: currentModalItem.item.show || null
+                        };
+                        userPlayback.set(pbKey, pbPayload);
+                        savePlaybackCache();
+                        bgTasks.push(setDoc(doc(db, `users/${currentUser.uid}/playback`, pbKey), pbPayload));
                         
                         localStorage.removeItem('vidtrackr_smart_up_next_local_v5');
                         localStorage.removeItem('vidtrackr_smart_up_next_local_v5_timestamp');
+                        if (location.hash.startsWith('#detail')) {
+                            const parts = location.hash.split('/');
+                            if (parts[3] === 'season' && parts[4]) renderDetail(parts[1], parts[2], parts[4], false, { silentRefresh: true });
+                            else renderDetail(parts[1], parts[2], null, false, { silentRefresh: true });
+                        } else if (document.getElementById('history-resume-section')) {
+                            renderHistory(1);
+                        }
                     } else if (progress >= 100) {
+                        userPlayback.delete(pbKey);
                         userPlayback.delete(parseInt(traktId));
+                        savePlaybackCache();
                         bgTasks.push(window.logWatchToFirebase(currentModalItem.item, type, progress, date, passedRating, selectedPlatform, false, { optimistic: true }));
-                        if (currentUser) bgTasks.push(deleteDoc(doc(db, `users/${currentUser.uid}/playback`, String(traktId))));
+                        if (currentUser) bgTasks.push(deleteDoc(doc(db, `users/${currentUser.uid}/playback`, pbKey)));
                     }
                     
                     // B. Log to Trakt in background (Only if enabled and authenticated)
@@ -9119,7 +9253,7 @@ modalContent.addEventListener('touchend', () => {
 
                 if(data.runtime) {
                     // Check if we have existing progress in userPlayback map
-                    const existing = userPlayback.get(parseInt(data.ids.trakt));
+                    const existing = findPlayback(data.ids?.trakt || data.id, data);
                     const currentPct = existing ? existing.progress : 0;
                     
                     slider.value = Math.round(currentPct);
@@ -9348,12 +9482,20 @@ modalContent.addEventListener('touchend', () => {
                     );
 
                     const prevRatingsCount = userRatings.size;
-                    const prevPlaybackCount = userPlayback.size;
+                    const prevPlaybackSig = getPlaybackSignature();
                     await Promise.all([firstHistoryPromise, syncUserRatings(), syncPlayback(), syncHiddenItems()]);
 
-                    // Only refresh Dashboard sections if playback or ratings actually changed from boot
-                    if (userPlayback.size !== prevPlaybackCount && document.getElementById('up-next-container')) {
-                        loadUpNext();
+                    // Refresh active views if playback or ratings changed from boot
+                    if (getPlaybackSignature() !== prevPlaybackSig) {
+                        if (document.getElementById('up-next-container')) {
+                            loadUpNext();
+                        } else if (document.getElementById('history-resume-section')) {
+                            renderHistory(1);
+                        } else if (location.hash.startsWith('#detail')) {
+                            const parts = location.hash.split('/');
+                            if (parts[3] === 'season' && parts[4]) renderDetail(parts[1], parts[2], parts[4], false, { silentRefresh: true });
+                            else renderDetail(parts[1], parts[2], null, false, { silentRefresh: true });
+                        }
                     }
                     if (userRatings.size !== prevRatingsCount && document.getElementById('last-watched-container')) {
                         loadLastWatched();
