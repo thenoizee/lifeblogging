@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.1.1-alpha",
+    date: "2026-12-10",
+    changes: [
+        "In Loggr (Syntax Fix): Removed a leftover closing brace and dangling service worker comment at the end of the inline module script in www/log/index.html that caused an Uncaught SyntaxError: Unexpected token '}' on load."
+    ]
+},
+    {
     version: "v18.1.0-alpha",
     date: "2026-12-09",
     changes: [
