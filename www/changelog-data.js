@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.2.0-alpha",
+    date: "2026-12-11",
+    changes: [
+        "In TaskTrackr (Critical Bug Fixes, XSS Hardening & HTML/CSS Polish): Removed a stray syntax-error script tag in <head>, an extra closing </div> after #project-sidebar, a premature @media (min-width: 1024px) closing brace, and a malformed Kanban department header; moved #scratchpad-area initialization into DOMContentLoaded (initScratchpad()) to prevent a startup TypeError; added DOMPurify sanitization around marked.parse() in openSidePane() and escaped dynamic tags/IDs/colors with escapeHtml(), escapeJsArg(), and sanitizeColor(); and improved light-mode contrast on #bulk-toolbar and #context-menu.",
+        "In TaskTrackr (OAuth, Auth & Sync Reliability): Hardened callback.html against open redirects via relative-path validation on state and prevented null refreshToken overwrites; added auth.currentUser null guards in saveSidePaneChanges() and refreshGoogleAccessToken(), cleared all user-scoped localStorage caches in disconnectAll(), added a shared refresh lock and retry cap in googleApi(), added res.ok checks in api() and googleApi(), added nextPageToken pagination in fetchGoogleData(), diffed Google Tasks before mirroring to Firestore, handled deleted: true tombstones in Delta Sync, and standardized executeImport() updated timestamps as Date objects.",
+        "In TaskTrackr (CRUD, Timeline, Date Handling & Accessibility): Fixed Unhide Task in handleContextMenu(), local-task routing for Move to Inbox in handleContextAction(), bulk-delete confirmation with Promise.allSettled() in bulkAction(), optimistic source/tempId resolution in handleQuickAddSubmit(), title validation and RRULE parameter preservation in submitTaskForm(), and multi-source routing in reviewAction(); replaced UTC toISOString().split('T')[0] calls with formatLocalDateKey(), fixed pre-6 AM clamping and added sweep-line overlap columns in showDayTasks(), eliminated hashchange double-renders and SortableJS timer/instance leaks, added daily reset for todayTrackedSeconds, fixed Zen Mode completion via completeZenTask(), and upgraded mobile nav/buttons with proper button semantics and aria-labels."
+    ]
+},
+    {
     version: "v18.1.1-alpha",
     date: "2026-12-10",
     changes: [

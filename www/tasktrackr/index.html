@@ -28,6 +28,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"></noscript>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
@@ -129,14 +130,14 @@ body {
                 flex-shrink: 0; 
                 z-index: 50 !important; 
             }
-            }
             .side-pane-desktop.open { 
                 width: 500px;
                 max-width: 40vw;
                 flex-shrink: 0; 
                 opacity: 1; 
                 border-left: 1px solid #374151; 
-            } 
+            }
+        }
             
         #side-pane-overlay { transition: opacity 0.3s ease; }
         
@@ -308,9 +309,6 @@ body {
         }
         /* ========================================= */
         </style>
-    <script>);
-        }
-    </script>
 </head>
 <body class="antialiased flex flex-col h-[100dvh] overflow-hidden">
 <div id="app-loader" class="app-loader-overlay">
@@ -349,7 +347,6 @@ body {
         <!-- Dynamically populated by renderProjectSidebar -->
     </div>
 </div>
-    </div>
 
     <div id="main-content-wrapper" class="flex-grow flex flex-col h-full min-w-0 transition-all duration-300">
 
@@ -1425,7 +1422,11 @@ window.addEventListener('WidgetAction', (e) => {
         };
         
         const els = { content: document.getElementById('content'), loader: document.getElementById('loader'), modal: document.getElementById('task-modal'), taskCounter: document.getElementById('header-task-count') };
-        const escapeHtml = (unsafe) => !unsafe ? "" : unsafe.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        const escapeHtml = (unsafe) => (unsafe === null || unsafe === undefined) ? "" : String(unsafe).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        const escapeJsArg = (val) => (val === null || val === undefined) ? "" : String(val).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;").replace(/</g, "\\x3C").replace(/>/g, "\\x3E");
+        const sanitizeColor = (c, fallback = '#4b5563') => (typeof c === 'string' && /^(#[0-9a-fA-F]{3,8}|rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)|hsl\(\s*\d+\s*,\s*\d+%?\s*,\s*\d+%?\s*\))$/.test(c.trim())) ? c.trim() : fallback;
+        const sanitizeHtml = (html) => (typeof DOMPurify !== 'undefined') ? DOMPurify.sanitize(html, { USE_PROFILES: { html: true } }) : escapeHtml(html);
+        const formatLocalDateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         const stringToColor = (str) => { let hash = 0; for (let i = 0; i < str.length; i++) { hash = str.charCodeAt(i) + ((hash << 5) - hash); } return `hsl(${Math.abs(hash % 360)}, 70%, 25%)`; };
         const getTagBadge = (tag) => { const color = stringToColor(tag); return `<span class="tag-badge px-2 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider opacity-80" style="color: ${color}; border-color: ${color}40; background-color: ${color}10;">#${escapeHtml(tag)}</span>`; };
 
@@ -1889,11 +1890,26 @@ window.executeImport = async () => {
                 const tempId = 'local_import_' + Date.now() + Math.random().toString(36).substr(2, 5);
                 const isCompleted = item.status === 'completed';
                 
-                let finalDueDate = item.due ? new Date(item.due).toISOString().replace(/\.\d{3}Z$/, '+0000') : null;
+                const safeIso = (val, fallback = null) => {
+                    if (!val) return fallback;
+                    const d = new Date(val);
+                    return isNaN(d.getTime()) ? fallback : d.toISOString();
+                };
+                const safeDate = (val, fallback = now) => {
+                    if (!val) return fallback;
+                    const d = new Date(val);
+                    return isNaN(d.getTime()) ? fallback : d;
+                };
+
+                let finalDueDate = item.due ? safeIso(item.due, null) : null;
+                if (finalDueDate) finalDueDate = finalDueDate.replace(/\.\d{3}Z$/, '+0000');
                 let isAllDay = true;
                 if (item.scheduled_time && item.scheduled_time.length > 0 && item.scheduled_time[0].start) {
-                    finalDueDate = new Date(item.scheduled_time[0].start).toISOString().replace(/\.\d{3}Z$/, '+0000');
-                    isAllDay = false; 
+                    const schedIso = safeIso(item.scheduled_time[0].start, null);
+                    if (schedIso) {
+                        finalDueDate = schedIso.replace(/\.\d{3}Z$/, '+0000');
+                        isAllDay = false;
+                    }
                 } else if (finalDueDate && !finalDueDate.includes('T00:00:00')) {
                     isAllDay = false;
                 }
@@ -1905,15 +1921,17 @@ window.executeImport = async () => {
                 }
 
                 const generatedHistory = [];
-                if (item.created) generatedHistory.push({ action: 'Task Created', timestamp: new Date(item.created).toISOString() });
-                if (item.completed) generatedHistory.push({ action: 'Task Completed', timestamp: new Date(item.completed).toISOString() });
+                const createdIso = safeIso(item.created, null);
+                const completedIso = safeIso(item.completed, null);
+                if (createdIso) generatedHistory.push({ action: 'Task Created', timestamp: createdIso });
+                if (completedIso) generatedHistory.push({ action: 'Task Completed', timestamp: completedIso });
                 generatedHistory.push({ action: `Imported via Wizard`, timestamp: now.toISOString() });
                 
                 const importedTask = {
                     id: tempId, title: item.title || 'Untitled Task', content: finalNotes, projectId: listTargetId, status: isCompleted ? 2 : 0,
                     priority: 0, dueDate: finalDueDate, isAllDay: isAllDay, repeatFlag: item._mappedRrule || null, source: 'local', isHistory: isCompleted,
-                    completedAt: item.completed ? new Date(item.completed).toISOString() : null, created: item.created ? new Date(item.created).toISOString() : now.toISOString(),
-                    updated: item.updated ? new Date(item.updated).toISOString() : now.toISOString(), editHistory: generatedHistory, tags: ['Imported']
+                    completedAt: completedIso, created: createdIso || now.toISOString(),
+                    updated: safeDate(item.updated, now), editHistory: generatedHistory, tags: ['Imported']
                 };
 
                 if (isCompleted) historyCache.unshift(importedTask);
@@ -1948,7 +1966,11 @@ window.executeImport = async () => {
 
         // C. Storage Quota Safety Guard
         try {
-            localStorage.setItem('ticktrackr_tasks', JSON.stringify(taskCache));
+            saveTaskCacheToStorage(taskCache);
+            try {
+                localStorage.setItem('tasktrackr_history_cache', JSON.stringify(historyCache.slice(0, 500)));
+                localStorage.setItem('tasktrackr_projects_cache', JSON.stringify(projectMap));
+            } catch (e) {}
             showToast(`Successfully imported ${importCount.toLocaleString()} tasks!`, 'success');
             
             if (strategy === 'recreate') window.setFilter('projects');
@@ -1979,9 +2001,14 @@ window.executeImport = async () => {
 
 window.disconnectAll = async () => {
     if(await window.appConfirm("Disconnect all services and sign out? This will require you to log in again.", "Disconnect All", "Sign Out", true)) {
-        // 1. Clear Local Tokens
-        localStorage.removeItem('ticktick_token');
-        localStorage.removeItem('google_token');
+        // 1. Clear Local Tokens & User-Scoped Caches
+        [
+            'ticktick_token', 'google_token', 'ticktrackr_tasks',
+            'tasktrackr_history_cache', 'tasktrackr_projects_cache',
+            'tasktrackr_settings_cache', 'tasktrackr_origins_v2',
+            'tasktrackr_last_sync_v2', 'pendingTasks', 'enabled_gcals',
+            'ticktrackr_true_inbox_id'
+        ].forEach(k => localStorage.removeItem(k));
         
         // 2. Sign out of Firebase
         try { 
@@ -2292,6 +2319,12 @@ const api = async (endpoint, method = 'GET', body = null) => {
         }
         // ------------------------------------------------
 
+        if (!res.ok) {
+            console.error(`🔴 [API HTTP ERROR] ${res.status} on ${endpoint}:`, text);
+            if (isWrite) window.updateSyncStatus('error');
+            return null;
+        }
+
         const data = text ? JSON.parse(text) : {};
         if(isWrite) window.updateSyncStatus('success');
         return data;
@@ -2326,7 +2359,42 @@ window.connectGoogle = async () => {
 
 // 2. Google API Helper
 // Replace your existing googleApi function with this:
-const googleApi = async (endpoint, method = 'GET', body = null, base = 'https://tasks.googleapis.com/tasks/v1/') => {
+const refreshGoogleAccessToken = async () => {
+    if (!auth.currentUser) return null;
+    if (window._googleTokenRefreshPromise) return window._googleTokenRefreshPromise;
+    window._googleTokenRefreshPromise = (async () => {
+        try {
+            const userDoc = await getDoc(doc(db, 'users', auth.currentUser.uid, 'services', 'google'));
+            const refreshToken = userDoc.exists() ? userDoc.data().refreshToken : null;
+            if (!refreshToken) return null;
+
+            const refreshRes = await fetch('https://us-central1-sammy-7298f.cloudfunctions.net/refreshGoogleToken', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ refresh_token: refreshToken })
+            });
+            if (!refreshRes.ok) return null;
+            const refreshData = await refreshRes.json();
+            if (refreshData.access_token) {
+                localStorage.setItem('google_token', refreshData.access_token);
+                await setDoc(doc(db, 'users', auth.currentUser.uid, 'services', 'google'), {
+                    token: refreshData.access_token,
+                    updatedAt: new Date()
+                }, { merge: true });
+                return refreshData.access_token;
+            }
+            return null;
+        } catch (refreshErr) {
+            console.error("Failed to refresh Google token", refreshErr);
+            return null;
+        } finally {
+            window._googleTokenRefreshPromise = null;
+        }
+    })();
+    return window._googleTokenRefreshPromise;
+};
+
+const googleApi = async (endpoint, method = 'GET', body = null, base = 'https://tasks.googleapis.com/tasks/v1/', hasRetried = false) => {
     const token = localStorage.getItem('google_token');
     if (!token) return null;
     
@@ -2344,40 +2412,16 @@ const googleApi = async (endpoint, method = 'GET', body = null, base = 'https://
         
         // Handle Token Expiry (401)
         if (res.status === 401) {
-                    console.warn("Google Token Expired - Attempting Refresh");
-                    
-                    try {
-                        const userDoc = await getDoc(doc(db, 'users', auth.currentUser.uid, 'services', 'google'));
-                        const refreshToken = userDoc.exists() ? userDoc.data().refreshToken : null;
-                        
-                        if (refreshToken) {
-                            const refreshRes = await fetch('https://us-central1-sammy-7298f.cloudfunctions.net/refreshGoogleToken', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ refresh_token: refreshToken })
-                            });
-                            
-                            const refreshData = await refreshRes.json();
-                            
-                            if (refreshData.access_token) {
-                                localStorage.setItem('google_token', refreshData.access_token);
-                                
-                                // Save the new access token to firestore
-                                await setDoc(doc(db, 'users', auth.currentUser.uid, 'services', 'google'), {
-                                    token: refreshData.access_token,
-                                    updatedAt: new Date()
-                                }, { merge: true });
-                                
-                                // Retry the original request
-                                return googleApi(endpoint, method, body, base);
-                            }
-                        }
-                    } catch (refreshErr) {
-                        console.error("Failed to refresh Google token", refreshErr);
-                    }
-                    
-                    // Fallback if refresh fails
-                    localStorage.removeItem('google_token');
+            if (!hasRetried) {
+                console.warn("Google Token Expired - Attempting Refresh");
+                const newToken = await refreshGoogleAccessToken();
+                if (newToken) {
+                    return googleApi(endpoint, method, body, base, true);
+                }
+            }
+            
+            // Fallback if refresh fails
+            localStorage.removeItem('google_token');
             
             if (!window.hasShownGoogleErrorToast) {
                 window.hasShownGoogleErrorToast = true;
@@ -2405,6 +2449,10 @@ const googleApi = async (endpoint, method = 'GET', body = null, base = 'https://
             return null;
         }
 
+        if (!res.ok) {
+            console.error(`Google API HTTP Error ${res.status} on ${endpoint}`);
+            return null;
+        }
         if (method === 'DELETE' || res.status === 204) return true;
         return await res.json();
     } catch (e) {
@@ -2421,11 +2469,27 @@ const fetchGoogleData = async () => {
     let gTasks = [];
     let calProjects = {};
 
-    const tasksPipeline = (async () => {
-        const taskLists = await googleApi('users/@me/lists');
-        if (!taskLists || !taskLists.items) return;
+    const fetchAllGooglePages = async (endpoint, base) => {
+        let items = [];
+        let pageToken = null;
+        let pages = 0;
+        do {
+            const sep = endpoint.includes('?') ? '&' : '?';
+            const pagedUrl = pageToken ? `${endpoint}${sep}pageToken=${encodeURIComponent(pageToken)}` : endpoint;
+            const res = await googleApi(pagedUrl, 'GET', null, base);
+            if (!res) break;
+            if (Array.isArray(res.items)) items.push(...res.items);
+            pageToken = res.nextPageToken || null;
+            pages++;
+        } while (pageToken && pages < 20);
+        return items;
+    };
 
-        await Promise.all(taskLists.items.map(async (list) => {
+    const tasksPipeline = (async () => {
+        const listItems = await fetchAllGooglePages('users/@me/lists', 'https://tasks.googleapis.com/tasks/v1/');
+        if (listItems.length === 0) return;
+
+        await Promise.all(listItems.map(async (list) => {
             gProjects.push({
                 id: list.id,
                 name: list.title,
@@ -2433,23 +2497,21 @@ const fetchGoogleData = async () => {
                 color: '#4285F4'
             });
 
-            const tasksData = await googleApi(`lists/${list.id}/tasks?showCompleted=false&showHidden=false`);
-            if (tasksData && tasksData.items) {
-                tasksData.items.forEach(t => {
-                    gTasks.push({
-                        id: t.id,
-                        title: t.title,
-                        content: t.notes || '',
-                        projectId: list.id,
-                        status: t.status === 'completed' ? 2 : 0,
-                        completedAt: t.completed ? t.completed : null,
-                        priority: 0,
-                        dueDate: t.due ? t.due : null,
-                        source: 'google',
-                        kind: 'google'
-                    });
+            const taskItems = await fetchAllGooglePages(`lists/${encodeURIComponent(list.id)}/tasks?showCompleted=false&showHidden=false&maxResults=100`, 'https://tasks.googleapis.com/tasks/v1/');
+            taskItems.forEach(t => {
+                gTasks.push({
+                    id: t.id,
+                    title: t.title,
+                    content: t.notes || '',
+                    projectId: list.id,
+                    status: t.status === 'completed' ? 2 : 0,
+                    completedAt: t.completed ? t.completed : null,
+                    priority: 0,
+                    dueDate: t.due ? t.due : null,
+                    source: 'google',
+                    kind: 'google'
                 });
-            }
+            });
         }));
     })();
 
@@ -2460,20 +2522,20 @@ const fetchGoogleData = async () => {
             future.setMonth(future.getMonth() + 2);
             const timeMax = future.toISOString();
 
-            const calListRes = await googleApi('users/me/calendarList', 'GET', null, 'https://www.googleapis.com/calendar/v3/');
+            const calListItems = await fetchAllGooglePages('users/me/calendarList', 'https://www.googleapis.com/calendar/v3/');
             let enabledCals = [];
             try { enabledCals = JSON.parse(localStorage.getItem('enabled_gcals') || '[]'); } catch(e){}
 
-            if (calListRes && calListRes.items) {
-                window.availableGoogleCalendars = calListRes.items;
+            if (calListItems.length > 0) {
+                window.availableGoogleCalendars = calListItems;
 
                 if (!localStorage.getItem('enabled_gcals')) {
-                    const primary = calListRes.items.find(c => c.primary);
+                    const primary = calListItems.find(c => c.primary);
                     if (primary) enabledCals = [primary.id];
                     localStorage.setItem('enabled_gcals', JSON.stringify(enabledCals));
                 }
 
-                const activeCals = calListRes.items.filter(cal => enabledCals.includes(cal.id));
+                const activeCals = calListItems.filter(cal => enabledCals.includes(cal.id));
                 await Promise.all(activeCals.map(async (cal) => {
                     calProjects[cal.id] = {
                         id: cal.id,
@@ -2483,25 +2545,23 @@ const fetchGoogleData = async () => {
                         parentId: 'google_calendar'
                     };
 
-                    const eventsData = await googleApi(`calendars/${encodeURIComponent(cal.id)}/events?timeMin=${timeMin}&timeMax=${timeMax}&singleEvents=true&orderBy=startTime`, 'GET', null, 'https://www.googleapis.com/calendar/v3/');
-                    if (eventsData && eventsData.items) {
-                        eventsData.items.forEach(e => {
-                            gTasks.push({
-                                id: e.id,
-                                title: e.summary || 'Calendar Event',
-                                content: e.description || '',
-                                projectId: cal.id,
-                                status: 0,
-                                priority: 0,
-                                startDate: e.start?.dateTime || e.start?.date || null,
-                                dueDate: e.end?.dateTime || e.end?.date || e.start?.dateTime || e.start?.date || null,
-                                isAllDay: !!(e.start && e.start.date),
-                                source: 'google_calendar',
-                                kind: 'google_calendar',
-                                calendarId: cal.id
-                            });
+                    const eventItems = await fetchAllGooglePages(`calendars/${encodeURIComponent(cal.id)}/events?timeMin=${timeMin}&timeMax=${timeMax}&singleEvents=true&orderBy=startTime&maxResults=250`, 'https://www.googleapis.com/calendar/v3/');
+                    eventItems.forEach(e => {
+                        gTasks.push({
+                            id: e.id,
+                            title: e.summary || 'Calendar Event',
+                            content: e.description || '',
+                            projectId: cal.id,
+                            status: 0,
+                            priority: 0,
+                            startDate: e.start?.dateTime || e.start?.date || null,
+                            dueDate: e.end?.dateTime || e.end?.date || e.start?.dateTime || e.start?.date || null,
+                            isAllDay: !!(e.start && e.start.date),
+                            source: 'google_calendar',
+                            kind: 'google_calendar',
+                            calendarId: cal.id
                         });
-                    }
+                    });
                 }));
             }
         } catch (err) {
@@ -2751,17 +2811,24 @@ const fetchAllData = async () => {
             }
             nextProjectMap['google_calendar'] = { id: 'google_calendar', name: 'Google Calendar', kind: 'google_calendar', color: '#EA4335' };
 
-            // Mirror Google Tasks to Firebase for Records (non-blocking)
+            // Mirror changed/new Google Tasks to Firebase for Records (non-blocking)
             if (currentUser && googleData.tasks.length > 0) {
-                const tasksToMirror = googleData.tasks.filter(t => t.source !== 'google_calendar' && t.kind !== 'google_calendar');
-                Promise.all(tasksToMirror.map(t => {
-                    return setDoc(doc(db, 'users', currentUser.uid, 'local_tasks', t.id), {
-                        ...t,
-                        source: 'google',
-                        lastSeen: new Date(),
-                        dueDate: t.dueDate ? new Date(t.dueDate) : null
-                    }, { merge: true });
-                })).catch(e => console.error("Error mirroring Google tasks:", e));
+                const cachedById = new Map(taskCache.map(c => [c.id, c]));
+                const tasksToMirror = googleData.tasks.filter(t => {
+                    if (t.source === 'google_calendar' || t.kind === 'google_calendar') return false;
+                    const prev = cachedById.get(t.id);
+                    return !prev || prev.title !== t.title || prev.content !== t.content || prev.dueDate !== t.dueDate || prev.status !== t.status || prev.projectId !== t.projectId;
+                });
+                if (tasksToMirror.length > 0) {
+                    Promise.all(tasksToMirror.map(t => {
+                        return setDoc(doc(db, 'users', currentUser.uid, 'local_tasks', t.id), {
+                            ...t,
+                            source: 'google',
+                            lastSeen: new Date(),
+                            dueDate: t.dueDate ? new Date(t.dueDate) : null
+                        }, { merge: true });
+                    })).catch(e => console.error("Error mirroring Google tasks:", e));
+                }
             }
 
             // 2. Fetch TickTick Tasks (Inbox + all projects in parallel)
@@ -2847,6 +2914,12 @@ const fetchAllData = async () => {
                     if (localSnaps) {
                         localSnaps.forEach(docSnap => {
                             const data = docSnap.data();
+
+                            if (data.deleted === true) {
+                                const delIdx = allActiveTasks.findIndex(t => t.id === docSnap.id);
+                                if (delIdx > -1) allActiveTasks.splice(delIdx, 1);
+                                return;
+                            }
 
                             if (data.calendarId || data.kind === 'google_calendar' || data.source === 'google_calendar') {
                                 deleteDoc(doc(db, 'users', currentUser.uid, 'local_tasks', docSnap.id)).catch(()=>{});
@@ -3125,15 +3198,17 @@ const formatTaskPayload = (task) => {
     try {
         const payload = formatTaskPayload(task);
         
-        // 1. Always save to Firebase (Mirror)
-        const firestorePayload = { 
-            ...payload, 
-            updated: new Date(),
-            source: task.source || 'ticktick',
-            editHistory: task.editHistory,
-            contextMode: task.contextMode || 'inherit' // ADDED: Save context to mirror
-        };
-        await setDoc(doc(db, 'users', auth.currentUser.uid, 'local_tasks', task.id), firestorePayload, { merge: true });
+        // 1. Always save to Firebase (Mirror) if signed in
+        if (auth.currentUser) {
+            const firestorePayload = { 
+                ...payload, 
+                updated: new Date(),
+                source: task.source || 'ticktick',
+                editHistory: task.editHistory,
+                contextMode: task.contextMode || 'inherit' // ADDED: Save context to mirror
+            };
+            await setDoc(doc(db, 'users', auth.currentUser.uid, 'local_tasks', task.id), firestorePayload, { merge: true });
+        }
 
         // 2. API Update
         if (task.source === 'local' || task.source === 'google_calendar' || task.kind === 'google_calendar') {
@@ -3587,7 +3662,11 @@ const formatTaskPayload = (task) => {
             else if (currentState.filter === 'tomorrow') { const tmrw = new Date(now); tmrw.setDate(tmrw.getDate() + 1); newDateISO = tmrw.toISOString(); } 
             
             // --- OPTIMISTIC UI INJECTION ---
-            const tempId = 'temp_' + Date.now();
+            const tempId = 'temp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+            let dest = 'ticktick';
+            if (pid && (String(pid).startsWith('local_proj_') || (projectMap[pid] && projectMap[pid].kind === 'local_list'))) dest = 'local';
+            else if (pid && projectMap[pid] && (projectMap[pid].kind === 'google' || projectMap[pid].kind === 'google_list')) dest = 'google';
+
             const tempTask = {
                 id: tempId,
                 title: title,
@@ -3596,7 +3675,7 @@ const formatTaskPayload = (task) => {
                 status: 0,
                 dueDate: newDateISO ? newDateISO.replace(/\.\d{3}Z$/, '+0000') : null,
                 isAllDay: !!newDateISO,
-                source: 'tasktrackr',
+                source: dest === 'local' ? 'local' : (dest === 'google' ? 'google' : 'tasktrackr'),
                 // [FIX] Inherit active context so the task isn't instantly hidden by the UI filters
                 contextMode: currentState.contextMode === 'all' ? 'inherit' : currentState.contextMode,
                 _depth: 0,
@@ -3609,13 +3688,6 @@ const formatTaskPayload = (task) => {
             
             // [FIX] Use the universal formatter so the 'inbox' string is safely stripped for the API
             const payload = formatTaskPayload(tempTask);
-            
-            // [DEBUG] Determine correct destination based on project type
-            let dest = 'ticktick';
-            if (pid && (pid.startsWith('local_proj_') || (projectMap[pid] && projectMap[pid].kind === 'local_list'))) dest = 'local';
-            else if (pid && projectMap[pid] && projectMap[pid].kind === 'google') dest = 'google';
-
-            tempTask.source = dest === 'local' ? 'local' : (dest === 'google' ? 'google' : 'tasktrackr');
 
             // 1. SAFE WRITE: Synchronously save locally to offline queue FIRST
             const pendingTasks = JSON.parse(localStorage.getItem('pendingTasks') || '[]');
@@ -3844,21 +3916,49 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
             const parts = hash.split('/');
             const view = parts[0] || 'classic';
             const filter = parts[1] || (['calendar','timeline','eisenhower','agenda','kanban'].includes(view) ? 'all' : 'inbox');
+            let changed = false;
             
             if (view !== currentState.view && ['classic', 'agenda', 'eisenhower', 'kanban', 'calendar', 'timeline'].includes(view)) {
+                currentState.view = view;
                 if (typeof nav !== 'undefined' && nav.setActiveTab) {
                     try { nav.setActiveTab(view); } catch(e){}
                 }
-                window.setView(view, true);
+                const qa = document.getElementById('quick-add-container');
+                if (qa) qa.classList.toggle('hidden', ['eisenhower', 'calendar', 'agenda'].includes(view));
+                changed = true;
             }
             if (filter !== currentState.filter) {
-                window.setFilter(filter, true);
+                currentState.filter = filter;
+                if (currentState.view === 'calendar') currentState.activeCalendarDay = null;
+                changed = true;
+            }
+            if (changed) {
+                renderApp();
             }
         });
 
-        window.handleSearch = (text) => { currentState.search = text.toLowerCase(); renderApp(); };
+        let _searchRenderTimer = null;
+        window.handleSearch = (text) => {
+            currentState.search = (text || '').toLowerCase();
+            clearTimeout(_searchRenderTimer);
+            _searchRenderTimer = setTimeout(() => renderApp(), 150);
+        };
         window.updateFilter = (key, val) => { currentState[key] = val; renderApp(); };
-        window.resetFilters = () => { currentState.projectId = 'all'; currentState.priority = 'all'; currentState.tag = 'all'; currentState.sortMode = 'date'; document.getElementById('project-filter').value = 'all'; document.getElementById('sort-filter').value = 'date'; renderApp(); };
+        window.resetFilters = () => {
+            currentState.projectId = 'all';
+            currentState.projectIds = [];
+            currentState.priority = 'all';
+            currentState.tags = [];
+            currentState.search = '';
+            currentState.sortMode = 'date';
+            const pf = document.getElementById('project-filter');
+            if (pf) pf.value = 'all';
+            const sf = document.getElementById('sort-filter');
+            if (sf) sf.value = 'date';
+            const ns = document.getElementById('nav-search-input');
+            if (ns) ns.value = '';
+            renderApp();
+        };
         window.toggleSection = (sectionName) => { window.sectionStates[sectionName] = !window.sectionStates[sectionName]; renderApp(); };
 
         const getFilteredTasks = () => { 
@@ -3870,11 +3970,12 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
                 }
             }
             
-            const now = new Date(); 
-            const todayStr = now.toISOString().split('T')[0]; 
-            const tmrw = new Date(now); 
-            tmrw.setDate(tmrw.getDate() + 1); 
-            const tmrwStr = tmrw.toISOString().split('T')[0]; 
+            const now = new Date();
+            const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const tmrwMidnight = new Date(todayMidnight);
+            tmrwMidnight.setDate(tmrwMidnight.getDate() + 1);
+            const todayStr = formatLocalDateKey(todayMidnight);
+            const tmrwStr = formatLocalDateKey(tmrwMidnight);
             
             // Map the base cache array
             let tasks = taskCache;
@@ -3891,11 +3992,6 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
                 
                 // Deduplicate to ensure no UI cloning conflicts
                 tasks = Array.from(new Map(tasks.map(t => [t.id, t])).values());
-                
-                // [FIX] Cap completed tasks to the most recent 150 to prevent massive DOM freezing
-                tasks.sort((a,b) => new Date(b.completedAt || b.updated || 0) - new Date(a.completedAt || a.updated || 0));
-                if (tasks.length > 150) window._hasMoreCompleted = tasks.length - 150;
-                tasks = tasks.slice(0, 150);
             }
 
             // --- SOURCE FILTERING ---
@@ -3914,13 +4010,13 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
                 const cachedTrueInboxId = localStorage.getItem('ticktrackr_true_inbox_id');
                 tasks = tasks.filter(t => (t.projectId === inboxId || t.projectId === cachedTrueInboxId || (t.projectId && t.projectId.startsWith('inbox'))) && t.status === 0); 
             } else if (activeFilter === 'today') { 
-                tasks = tasks.filter(t => t.status === 0 && t.dueDate && new Date(t.dueDate).toISOString().startsWith(todayStr)); 
+                tasks = tasks.filter(t => t.status === 0 && t.dueDate && formatLocalDateKey(new Date(t.dueDate)) === todayStr); 
             } else if (activeFilter === 'tomorrow') { 
-                tasks = tasks.filter(t => t.status === 0 && t.dueDate && new Date(t.dueDate).toISOString().startsWith(tmrwStr)); 
+                tasks = tasks.filter(t => t.status === 0 && t.dueDate && formatLocalDateKey(new Date(t.dueDate)) === tmrwStr); 
             } else if (activeFilter === 'overdue') { 
-                tasks = tasks.filter(t => t.status === 0 && t.dueDate && new Date(t.dueDate) < new Date(todayStr)); 
+                tasks = tasks.filter(t => t.status === 0 && t.dueDate && new Date(t.dueDate) < todayMidnight); 
             } else if (activeFilter === 'focus') { 
-                tasks = tasks.filter(t => t.status === 0 && t.dueDate && new Date(t.dueDate) < new Date(tmrwStr)); 
+                tasks = tasks.filter(t => t.status === 0 && t.dueDate && new Date(t.dueDate) < tmrwMidnight); 
             } else if (activeFilter === 'projects') { 
                 return []; 
             } else if (activeFilter === 'all') { 
@@ -3965,28 +4061,31 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
             }
 
             // --- GLOBAL FILTERS ---
-            // Helper to recursively collect all sub-folder IDs
-            const getSubProjects = (parentId) => {
+            // Helper to recursively collect all sub-folder IDs with cycle protection
+            const getSubProjects = (parentId, visited = new Set()) => {
+                if (visited.has(parentId)) return [];
+                visited.add(parentId);
                 let subs = [];
                 Object.keys(projectMap).forEach(pid => {
-                    if (projectMap[pid].parentId === parentId) {
+                    if (projectMap[pid].parentId === parentId && !visited.has(pid)) {
                         subs.push(pid);
-                        subs = subs.concat(getSubProjects(pid));
+                        subs = subs.concat(getSubProjects(pid, visited));
                     }
                 });
                 return subs;
             };
 
             if (currentState.projectId && currentState.projectId !== 'all') {
-                const validIds = [currentState.projectId, ...getSubProjects(currentState.projectId)];
-                tasks = tasks.filter(t => validIds.includes(t.projectId) || validIds.includes(t.calendarId));
+                const validIds = new Set([currentState.projectId, ...getSubProjects(currentState.projectId)]);
+                tasks = tasks.filter(t => validIds.has(t.projectId) || validIds.has(t.calendarId));
             }
             if (currentState.projectIds && currentState.projectIds.length > 0) {
-                let validMultiIds = [];
+                const validMultiIds = new Set();
                 currentState.projectIds.forEach(id => {
-                    validMultiIds.push(id, ...getSubProjects(id));
+                    validMultiIds.add(id);
+                    getSubProjects(id).forEach(sid => validMultiIds.add(sid));
                 });
-                tasks = tasks.filter(t => validMultiIds.includes(t.projectId) || validMultiIds.includes(t.calendarId)); 
+                tasks = tasks.filter(t => validMultiIds.has(t.projectId) || validMultiIds.has(t.calendarId)); 
             }
             if (currentState.priority !== 'all') tasks = tasks.filter(t => t.priority == currentState.priority);
             // Multi-tag filtering (OR logic - task must have at least one of the selected tags)
@@ -3995,6 +4094,11 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
             }
             if (currentState.search) { 
                 tasks = tasks.filter(t => t.title.toLowerCase().includes(currentState.search) || (t.content && t.content.toLowerCase().includes(currentState.search))); 
+            }
+            if (activeFilter === 'completed') {
+                tasks.sort((a,b) => new Date(b.completedAt || b.updated || 0) - new Date(a.completedAt || a.updated || 0));
+                if (tasks.length > 150) window._hasMoreCompleted = tasks.length - 150;
+                tasks = tasks.slice(0, 150);
             }
 
             // --> INJECT NESTED CHILDREN <--
@@ -4027,9 +4131,10 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
             const currentIds = new Set(tasks.map(t => t.id));
             const extraChildren = [];
             const queue = [...tasks];
+            let queueHead = 0;
             
-            while (queue.length > 0) {
-                const parent = queue.shift();
+            while (queueHead < queue.length) {
+                const parent = queue[queueHead++];
                 const children = childrenLookup.get(parent.id);
                 if (children) {
                     children.forEach(child => {
@@ -4183,7 +4288,7 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
                 <button onclick="window.handleContextAction('priority-1')" class="text-left px-4 py-1.5 text-sm text-blue-400 hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-solid fa-flag text-xs w-4"></i> Low</button>
                 <button onclick="window.handleContextAction('priority-0')" class="text-left px-4 py-1.5 text-sm text-gray-400 hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-regular fa-flag text-xs w-4"></i> None</button>
                 <div class="h-px bg-gray-700 my-1"></div>
-                <button onclick="window.handleContextAction('hide')" class="text-left px-4 py-2 text-sm text-gray-400 hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-solid fa-eye-slash text-xs w-4"></i> ${task.hidden ? 'Unhide' : 'Hide'} Task</button>
+                <button onclick="window.handleContextAction('${task.hidden ? 'unhide' : 'hide'}')" class="text-left px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-solid fa-eye-slash text-xs w-4"></i> ${task.hidden ? 'Unhide' : 'Hide'} Task</button>
                 <div class="h-px bg-gray-700 my-1"></div>
                 <button onclick="window.handleContextAction('delete')" class="text-left px-4 py-2 text-sm text-red-400 hover:bg-red-900/20 transition flex items-center gap-2"><i class="fa-solid fa-trash text-xs w-4"></i> Delete</button>
             `;
@@ -4305,23 +4410,36 @@ window.toggleRepeatOptions = () => {
             } else if (action === 'inbox') {
                 const inboxId = window.getInboxId();
                 const oldProjectId = task.projectId;
+                const oldDueDate = task.dueDate;
+                const isLocalTask = task.source === 'local' || (oldProjectId && String(oldProjectId).startsWith('local_proj_')) || (projectMap[oldProjectId] && projectMap[oldProjectId].kind === 'local_list');
                 
                 task.projectId = inboxId;
                 task.dueDate = null;
                 renderApp(); // Optimistic
                 try {
-                    const payload = formatTaskPayload(task);
                     if (task.source === 'google' || task.kind === 'google') {
                         // Google Tasks API doesn't support list-to-list moves via PATCH. 
                         // We clear the due date but revert the local project ID so it doesn't break.
                         task.projectId = oldProjectId;
                         await googleApi(`lists/${oldProjectId}/tasks/${taskId}`, 'PATCH', { due: null });
                         renderApp();
+                    } else if (isLocalTask) {
+                        if (auth.currentUser) {
+                            await setDoc(doc(db, 'users', auth.currentUser.uid, 'local_tasks', taskId), { projectId: inboxId, dueDate: null, updated: new Date() }, { merge: true });
+                        }
                     } else {
+                        const payload = formatTaskPayload(task);
                         await api(`/task/${taskId}`, 'POST', payload);
                     }
+                    saveTaskCacheToStorage(taskCache);
                     showToast('Moved to Inbox');
-                } catch(e) { showToast('Error moving task', 'error'); fetchAllData(); }
+                } catch(e) {
+                    task.projectId = oldProjectId;
+                    task.dueDate = oldDueDate;
+                    renderApp();
+                    showToast('Error moving task', 'error');
+                    fetchAllData();
+                }
             } else if (action.startsWith('priority-')) {
                 const newP = parseInt(action.split('-')[1], 10) || 0;
                 await window.toggleTaskPriority(taskId, newP);
@@ -4407,7 +4525,7 @@ window.toggleRepeatOptions = () => {
                 const isChecked = currentState.tags.includes(tag) ? 'checked' : '';
                 tagOpts += `
                 <label class="flex items-center gap-2 p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded cursor-pointer text-xs">
-                    <input type="checkbox" class="task-checkbox" ${isChecked} onchange="window.toggleTagFilter('${tag}')">
+                    <input type="checkbox" class="task-checkbox" ${isChecked} onchange="window.toggleTagFilter('${escapeJsArg(tag)}')">
                     <span class="text-gray-700 dark:text-gray-300 truncate">#${escapeHtml(tag)}</span>
                 </label>`;
             });
@@ -4431,7 +4549,7 @@ window.toggleRepeatOptions = () => {
                 const isChecked = currentState.projectIds.includes(id) ? 'checked' : '';
                 opts += `
                 <label class="flex items-center gap-2 p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded cursor-pointer text-xs">
-                    <input type="checkbox" class="task-checkbox" ${isChecked} onchange="window.toggleProjectFilter('${id}')">
+                    <input type="checkbox" class="task-checkbox" ${isChecked} onchange="window.toggleProjectFilter('${escapeJsArg(id)}')">
                     <span class="text-gray-700 dark:text-gray-300 truncate">${escapeHtml(p.name)}</span>
                 </label>`;
             });
@@ -4444,7 +4562,7 @@ window.toggleRepeatOptions = () => {
                         const isChecked = currentState.projectIds.includes(cal.id) ? 'checked' : '';
                         opts += `
                         <label class="flex items-center gap-2 p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded cursor-pointer text-xs">
-                            <input type="checkbox" class="task-checkbox" ${isChecked} onchange="window.toggleProjectFilter('${cal.id}')">
+                            <input type="checkbox" class="task-checkbox" ${isChecked} onchange="window.toggleProjectFilter('${escapeJsArg(cal.id)}')">
                             <span class="text-gray-700 dark:text-gray-300 truncate">📅 ${escapeHtml(cal.summary)}</span>
                         </label>`;
                     }
@@ -4909,6 +5027,10 @@ const renderTaskCard = (task) => {
 
         window.bulkAction = async (action, value = null) => { 
             if (selectedTasks.size === 0) return; 
+            if (action === 'delete') {
+                const ok = await window.appConfirm(`Permanently delete ${selectedTasks.size} selected task${selectedTasks.size > 1 ? 's' : ''}?`, 'Delete Tasks', 'Delete', true);
+                if (!ok) return;
+            }
             showLoader(); 
             const tasksToUpdate = Array.from(selectedTasks); 
             let newDateISO = null; 
@@ -4931,7 +5053,7 @@ const renderTaskCard = (task) => {
             else if (action === 'context' && value) { newContextMode = value; } // Maps the context action
             
             try {
-                await Promise.all(tasksToUpdate.map(async (tid) => { 
+                const results = await Promise.allSettled(tasksToUpdate.map(async (tid) => { 
                     const task = taskCache.find(t => t.id === tid); 
                     if (!task) return; 
                     
@@ -5002,7 +5124,7 @@ const renderTaskCard = (task) => {
                         // [FIX] Force Full Payload to avoid the API wiping unprovided properties and replacing task name with "Unknown"
                         const payload = formatTaskPayload(task);
 
-                        const isLocalDest = task.projectId.startsWith('local_proj_') || (projectMap[task.projectId] && projectMap[task.projectId].kind === 'local_list');
+                        const isLocalDest = (task.projectId && String(task.projectId).startsWith('local_proj_')) || (projectMap[task.projectId] && projectMap[task.projectId].kind === 'local_list');
                         
                         if (isLocalDest || task.source === 'local' || task.source === 'google_calendar' || task.kind === 'google_calendar') {
                             task.source = task.source === 'google_calendar' || task.kind === 'google_calendar' ? 'google_calendar' : 'local';
@@ -5032,8 +5154,13 @@ const renderTaskCard = (task) => {
                 })); 
                 
                 // Cleanup and reset UI
-                localStorage.setItem('ticktrackr_tasks', JSON.stringify(taskCache)); 
-                showToast(`Updated ${tasksToUpdate.length} tasks`); 
+                saveTaskCacheToStorage(taskCache);
+                const failedCount = results.filter(r => r.status === 'rejected').length;
+                if (failedCount > 0) {
+                    showToast(`Updated ${tasksToUpdate.length - failedCount} tasks (${failedCount} failed)`, 'error');
+                } else {
+                    showToast(`Updated ${tasksToUpdate.length} tasks`); 
+                }
                 window.clearSelection(); 
                 
                 const prjSel = document.getElementById('bulk-project-select');
@@ -5226,7 +5353,7 @@ const renderTaskCard = (task) => {
                 if (d < now) {
                     overdue.push(t);
                 } else {
-                    const dateStr = d.toISOString().split('T')[0];
+                    const dateStr = formatLocalDateKey(d);
                     if (!agendaGroups[dateStr]) agendaGroups[dateStr] = [];
                     agendaGroups[dateStr].push(t);
                 }
@@ -5446,11 +5573,18 @@ const renderTaskCard = (task) => {
             html += renderSection('completed', 'Completed'); 
             html += '</div>';
             els.content.innerHTML = html; 
-            setTimeout(() => { ['overdue', 'today', 'tomorrow', 'later', 'noDate', 'completed'].forEach(key => { const el = document.getElementById(`group-${key}`); if (el) { const opts = window.getSortableOptions(window.handleSortableDrop); opts.group = 'classic-view'; window.activeSortables.push(new Sortable(el, opts)); } }); }, 50); 
+            ['overdue', 'today', 'tomorrow', 'later', 'noDate', 'completed'].forEach(key => {
+                const el = document.getElementById(`group-${key}`);
+                if (el) {
+                    const opts = window.getSortableOptions(window.handleSortableDrop);
+                    opts.group = 'classic-view';
+                    window.activeSortables.push(new Sortable(el, opts));
+                }
+            });
         };
         
         const renderEisenhower = (tasks) => { 
-            const today = new Date().toISOString().split('T')[0]; 
+            const today = formatLocalDateKey(new Date()); 
             const quadrants = { 
                 do: { title: 'Urgent & Important', subtitle: 'Urgent & Important', color: 'text-green-600 dark:text-green-400', border: 'border-green-500/30 shadow-[0_0_15px_rgba(34,197,94,0.1)]', bg: 'bg-gradient-to-br from-green-50/50 to-white dark:from-green-900/10 dark:to-gray-900/50', icon: 'fa-fire', tasks: [] }, 
                 decide: { title: 'Not Urgent & Important', subtitle: 'Not Urgent & Important', color: 'text-blue-600 dark:text-blue-400', border: 'border-blue-500/30 shadow-[0_0_15px_rgba(59,130,246,0.1)]', bg: 'bg-gradient-to-br from-blue-50/50 to-white dark:from-blue-900/10 dark:to-gray-900/50', icon: 'fa-calendar-day', tasks: [] }, 
@@ -5514,16 +5648,26 @@ const renderProjectsManager = () => {
                 html += `<div class="p-12 text-center text-gray-500">No custom lists created yet.</div>`;
             }
 
+            const projectTaskCounts = new Map();
+            for (let i = 0; i < taskCache.length; i++) {
+                const pid = taskCache[i].projectId;
+                if (!pid) continue;
+                projectTaskCounts.set(pid, (projectTaskCounts.get(pid) || 0) + 1);
+                const parentId = projectMap[pid] && projectMap[pid].parentId;
+                if (parentId && parentId !== pid) {
+                    projectTaskCounts.set(parentId, (projectTaskCounts.get(parentId) || 0) + 1);
+                }
+            }
+
             const renderTreeList = (nodes, depth = 0) => {
                 let listHtml = '';
                 nodes.forEach(proj => {
                     const isFolder = proj.children.length > 0;
-                    const color = proj.color || '#4b5563';
+                    const color = sanitizeColor(proj.color || '#4b5563');
                     const paddingLeft = (depth * 2.5) + 1; // Indent children
                     
                     // Calculate Task Counts
-                    const projectTasks = taskCache.filter(t => t.projectId === proj.id || (projectMap[t.projectId] && projectMap[t.projectId].parentId === proj.id));
-                    const total = projectTasks.length;
+                    const total = projectTaskCounts.get(proj.id) || 0;
                     
                     listHtml += `
                     <div class="flex items-center justify-between p-4 border-b border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition group" style="padding-left: ${paddingLeft}rem">
@@ -5708,6 +5852,12 @@ const renderProjectsManager = () => {
 
 window.submitTaskForm = async () => {
     const id = document.getElementById('modal-task-id').value;
+    const rawTitle = document.getElementById('modal-title-input').value.trim();
+    if (!rawTitle) {
+        showToast('Task title cannot be empty', 'error');
+        document.getElementById('modal-title-input').focus();
+        return;
+    }
     
     // 1. Build checklist
     const checklistItems = [];
@@ -5744,7 +5894,11 @@ window.submitTaskForm = async () => {
     if (isRecurring) {
         const freq = document.getElementById('modal-repeat-freq').value;
         const interval = document.getElementById('modal-repeat-interval').value || 1;
-        finalRepeatString = `RRULE:FREQ=${freq};INTERVAL=${interval}`;
+        const extraParts = (existingTask.repeatFlag || '')
+            .replace(/^RRULE:/i, '')
+            .split(';')
+            .filter(part => part && !/^FREQ=/i.test(part) && !/^INTERVAL=/i.test(part));
+        finalRepeatString = `RRULE:FREQ=${freq};INTERVAL=${interval}` + (extraParts.length ? ';' + extraParts.join(';') : '');
     }
     
     let rawDueDate = document.getElementById('modal-due-date').value;
@@ -5760,7 +5914,7 @@ window.submitTaskForm = async () => {
 
     // 4. Collect Raw Form Data
     const rawFormData = {
-        title: document.getElementById('modal-title-input').value, 
+        title: rawTitle, 
         content: document.getElementById('modal-desc-input').value, 
         projectId: document.getElementById('modal-project-input').value, 
         priority: parseInt(document.getElementById('modal-priority-input').value || 0), 
@@ -5792,14 +5946,15 @@ window.submitTaskForm = async () => {
     window.closeSidePane();
     renderApp();
 
-    // 1. SAFE WRITE: Synchronously save locally to offline queue FIRST
-    const pendingTasks = JSON.parse(localStorage.getItem('pendingTasks') || '[]');
+    // 1. SAFE WRITE: Synchronously save locally to offline queue FIRST (deduplicate existing tempId)
+    let pendingTasks = JSON.parse(localStorage.getItem('pendingTasks') || '[]');
+    if (id) pendingTasks = pendingTasks.filter(pt => pt.tempId !== tempId);
     pendingTasks.push({ tempId, destination, payload, isEdit: !!id, mergedTask });
     localStorage.setItem('pendingTasks', JSON.stringify(pendingTasks));
+    saveTaskCacheToStorage(taskCache);
 
     // [DEBUG] Fixed variable references (destination instead of dest, selectedPid instead of pid)
     console.log('[TaskTrackr Debug] Task queued:', { tempId, destination, selectedPid, payload });
-    showToast(`Saved to ${destination === 'local' ? 'Local' : (destination === 'google' ? 'Google' : 'TickTick')}`, 'success');
 
     if (!navigator.onLine) {
         showToast('Saved locally (Network offline)', 'info');
@@ -5992,6 +6147,11 @@ window.openModal = (isEdit, taskId = null) => {
 
         /* Pomo, Keydown, Helper functions */
         let pomoInterval; let pomoSeconds = 25 * 60; let isPomoRunning = false; let currentPomoSessionLength = 25;
+        const todayPomoDate = new Date().toDateString();
+        if (localStorage.getItem('todayTrackedDate') !== todayPomoDate) {
+            localStorage.setItem('todayTrackedDate', todayPomoDate);
+            localStorage.setItem('todayTrackedSeconds', '0');
+        }
         let todayTrackedSeconds = parseInt(localStorage.getItem('todayTrackedSeconds') || '0');
         let currentStreak = parseInt(localStorage.getItem('pomoStreak') || '0');
         window.focusNowTasks = JSON.parse(localStorage.getItem('focus_now_tasks') || '[]');
@@ -6149,6 +6309,7 @@ window.openModal = (isEdit, taskId = null) => {
                 }
                 
                 localStorage.setItem('todayTrackedSeconds', todayTrackedSeconds);
+                localStorage.setItem('todayTrackedDate', todayStr);
                 localStorage.setItem('pomoStreak', currentStreak);
                 window.updatePomoStats();
                 
@@ -6194,7 +6355,51 @@ window.openModal = (isEdit, taskId = null) => {
         // Initialize stats on load
         setTimeout(window.updatePomoStats, 1000);
 
-        document.addEventListener('keydown', (e) => { if (e.target.matches('input, textarea, select, [contenteditable], [contenteditable="true"]')) { if(e.key === 'Escape') e.target.blur(); return; } if (e.key.toLowerCase() === 'n') { e.preventDefault(); window.openAddTaskModal(); } if (e.key === '/') { e.preventDefault(); window.openQuickAddPopup(); } if (e.key === 'Escape') { document.getElementById('task-modal').classList.add('hidden'); document.getElementById('project-modal').classList.add('hidden'); window.closeSidePane(); window.clearSelection(); window.closeQuickAddPopup(e); } if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) { window.refreshData(); } if (e.key.toLowerCase() === 'j' || e.key.toLowerCase() === 'k') { const tasks = getFilteredTasks(); if(tasks.length === 0) return; let idx = -1; if(lastSelectedId) idx = tasks.findIndex(t => t.id === lastSelectedId); let newIdx = idx; if (e.key.toLowerCase() === 'j') newIdx = Math.min(tasks.length - 1, idx + 1); if (e.key.toLowerCase() === 'k') newIdx = Math.max(0, idx - 1); if(newIdx !== idx && tasks[newIdx]) { window.clearSelection(); const id = tasks[newIdx].id; selectedTasks.add(id); lastSelectedId = id; renderApp(); const el = document.querySelector(`[data-task-id="${id}"]`); if(el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } } });
+        document.addEventListener('keydown', (e) => {
+            if (e.target.matches('input, textarea, select, [contenteditable], [contenteditable="true"]')) {
+                if (e.key === 'Escape') e.target.blur();
+                return;
+            }
+            if (e.key === 'Escape') {
+                const zenOverlay = document.getElementById('zen-overlay');
+                if (zenOverlay && !zenOverlay.classList.contains('hidden')) { window.toggleZenMode(); return; }
+                const reviewModal = document.getElementById('review-modal');
+                if (reviewModal && !reviewModal.classList.contains('hidden')) { window.closeReviewMode(); return; }
+                const scratchDrawer = document.getElementById('scratchpad-drawer');
+                if (scratchDrawer && scratchDrawer.classList.contains('open')) { window.toggleScratchpad(); return; }
+                document.getElementById('task-modal')?.classList.add('hidden');
+                document.getElementById('project-modal')?.classList.add('hidden');
+                window.closeSidePane();
+                window.clearSelection();
+                window.closeQuickAddPopup(e);
+                return;
+            }
+            const zenOpen = !document.getElementById('zen-overlay')?.classList.contains('hidden');
+            const reviewOpen = !document.getElementById('review-modal')?.classList.contains('hidden');
+            if (zenOpen || reviewOpen) return;
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.key.toLowerCase() === 'n') { e.preventDefault(); window.openAddTaskModal(); }
+            if (e.key === '/') { e.preventDefault(); window.openQuickAddPopup(); }
+            if (e.key.toLowerCase() === 'r') { window.refreshData(); }
+            if (e.key.toLowerCase() === 'j' || e.key.toLowerCase() === 'k') {
+                const tasks = getFilteredTasks();
+                if (tasks.length === 0) return;
+                let idx = -1;
+                if (lastSelectedId) idx = tasks.findIndex(t => t.id === lastSelectedId);
+                let newIdx = idx;
+                if (e.key.toLowerCase() === 'j') newIdx = Math.min(tasks.length - 1, idx + 1);
+                if (e.key.toLowerCase() === 'k') newIdx = Math.max(0, idx - 1);
+                if (newIdx !== idx && tasks[newIdx]) {
+                    window.clearSelection();
+                    const id = tasks[newIdx].id;
+                    selectedTasks.add(id);
+                    lastSelectedId = id;
+                    renderApp();
+                    const el = document.querySelector(`[data-task-id="${id}"]`);
+                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            }
+        });
        const calculateNextOccurrence = (dueDate, rrule) => {
     if (!dueDate || !rrule) return '';
     let nextDate = new Date(dueDate);
@@ -6573,7 +6778,7 @@ const renderKanban = (tasks) => {
         visibleCols.forEach(p => { 
             const col = cols[p]; 
             html += `<div class="kanban-col border-t-4 shadow-sm h-full flex flex-col" style="border-top-color: ${col.color}">
-                <div class="kanban-header flex items-center justify-between font-bold mb-3 border-b border-gray-200 dark:border-gray-700/50 pb-2 shrink-0"
+                <div class="kanban-header flex items-center justify-between font-bold mb-3 border-b border-gray-200 dark:border-gray-700/50 pb-2 shrink-0">
                     <div class="flex items-center gap-2">
                         <i class="fa-solid ${col.icon}" style="color: ${col.color}"></i>
                         <span class="text-sm truncate max-w-[150px]" title="${escapeHtml(col.title)}">${escapeHtml(col.title)}</span>
@@ -6692,7 +6897,7 @@ const renderKanban = (tasks) => {
         [5, 3, 1, 0].forEach(p => {
             const col = cols[p];
             html += `<div class="kanban-col border-t-4 shadow-sm h-full flex flex-col" style="border-top-color: ${col.color}">
-                <div class="kanban-header flex items-center justify-between font-bold mb-3 border-b border-gray-200 dark:border-gray-700/50 pb-2 shrink-0">
+                <div class="kanban-header flex items-center justify-between font-bold mb-3 border-b border-gray-200 dark:border-gray-700/50 pb-2 shrink-0">>
                     <div class="flex items-center gap-2">
                         <i class="fa-solid ${col.icon}" style="color: ${col.color}"></i>
                         <span class="text-sm">${col.title}</span>
@@ -6774,7 +6979,7 @@ const renderKanban = (tasks) => {
                 let currentD = new Date(startD);
                 let safety = 0; // Prevent infinite loops from bad date logic
                 while (currentD <= endD && safety < 1000) {
-                    const dateKey = currentD.toISOString().split('T')[0]; 
+                    const dateKey = formatLocalDateKey(currentD); 
                     if(!tasksByDate[dateKey]) tasksByDate[dateKey] = []; 
                     tasksByDate[dateKey].push(t); 
                     
@@ -6794,7 +6999,7 @@ const renderKanban = (tasks) => {
             
             const firstDay = new Date(year, month, 1).getDay(); 
             const daysInMonth = new Date(year, month + 1, 0).getDate(); 
-            const todayKey = new Date().toISOString().split('T')[0]; 
+            const todayKey = formatLocalDateKey(new Date()); 
             
             let html = `<div class="flex justify-between items-center mb-4">
         <h2 class="app-section-title">${monthName} ${year}</h2>
@@ -6870,7 +7075,15 @@ const renderKanban = (tasks) => {
             document.querySelectorAll('.calendar-day[data-date]').forEach(el => {
                 el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drag-over'); }); 
                 el.addEventListener('dragleave', () => el.classList.remove('drag-over')); 
-                el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('drag-over'); window.bulkAction('specific', el.dataset.date); }); 
+                el.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    el.classList.remove('drag-over');
+                    const draggedId = e.dataTransfer?.getData('text/plain');
+                    if (selectedTasks.size === 0 && draggedId) {
+                        selectedTasks.add(draggedId);
+                    }
+                    window.bulkAction('specific', el.dataset.date);
+                }); 
             }); 
         };
         window.jumpToToday = () => { currentCalendarDate = new Date(); renderApp(); }; 
@@ -6903,7 +7116,7 @@ const renderKanban = (tasks) => {
 
             const descEl = document.getElementById('sp-desc');
             if (task.content) {
-                descEl.innerHTML = marked.parse(task.content);
+                descEl.innerHTML = sanitizeHtml(marked.parse(task.content));
             } else {
                 descEl.innerHTML = "";
             }
@@ -6987,7 +7200,7 @@ const renderKanban = (tasks) => {
             window.renderSidePanelPriority(task);
 
             // Tags
-            document.getElementById('sp-tags-container').innerHTML = (task.tags||[]).map(t => `<span class="bg-gray-700/50 text-gray-300 px-2 py-1 rounded-md text-xs border border-gray-600">#${t}</span>`).join(''); 
+            document.getElementById('sp-tags-container').innerHTML = (task.tags||[]).map(t => `<span class="bg-gray-700/50 text-gray-300 px-2 py-1 rounded-md text-xs border border-gray-600">#${escapeHtml(t)}</span>`).join(''); 
 
             // Context (spContext is already declared at the top of the function for the read-only check)
             if (spContext) spContext.value = task.contextMode || 'inherit';
@@ -7010,7 +7223,8 @@ const renderKanban = (tasks) => {
                     
                     if (task.status === 2) { 
                         compBtn.className = "flex-grow bg-gray-700 text-gray-400 py-3 rounded-xl font-bold cursor-not-allowed"; 
-                        compBtn.innerHTML = '<i class="fa-solid fa-check-double"></i> Session Done'; 
+                        compBtn.innerHTML = '<i class="fa-solid fa-check-double"></i> Session Done';
+                        compBtn.onclick = null;
                     } else { 
                         compBtn.className = "flex-grow bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl font-bold shadow-lg flex items-center justify-center gap-2 transition"; 
                         compBtn.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Complete Session'; 
@@ -7075,10 +7289,8 @@ const renderKanban = (tasks) => {
                 }
             }
             
-            // FIX: Removed confirm() here so deleteTask's custom modal handles it
-            document.getElementById('sp-trash-btn').onclick = () => window.deleteTask(task.projectId, task.id);
-            
-            document.getElementById('sp-edit-btn').onclick = () => window.openModal(true, taskId); 
+            if (trashBtn) trashBtn.onclick = () => window.deleteTask(task.projectId, task.id);
+            if (editBtn) editBtn.onclick = () => window.openModal(true, taskId); 
             
             const overlay = document.getElementById('side-pane-overlay'); 
             const pane = document.getElementById('side-pane'); 
@@ -7271,45 +7483,53 @@ window.renderSidePaneChecklist = (task) => {
 
     listEl.innerHTML = html;
     
-    // Init SortableJS on the internal checklist
-    setTimeout(() => {
-        const internalList = document.getElementById('sp-internal-checklist');
-        if (internalList) {
-            const opts = {
-                animation: 150,
-                handle: '.drag-handle',
-                onEnd: async (evt) => {
-                    const { oldIndex, newIndex } = evt;
-                    if (oldIndex === newIndex) return;
-                    
-                    console.log(`[TaskTrackr Debug] Reordering subtasks: ${oldIndex} -> ${newIndex}`);
-                    
-                    // Reorder the array
-                    const item = task.items.splice(oldIndex, 1)[0];
-                    task.items.splice(newIndex, 0, item);
-                    
-                    // Re-render checklist and DOM card to fix indices
+    // Init SortableJS on the internal checklist (destroy prior instance to prevent leaks)
+    if (window._checklistSortable) {
+        try { window._checklistSortable.destroy(); } catch (e) {}
+        window._checklistSortable = null;
+    }
+    const internalList = document.getElementById('sp-internal-checklist');
+    if (internalList) {
+        const opts = {
+            animation: 150,
+            handle: '.drag-handle',
+            onEnd: async (evt) => {
+                const { oldIndex, newIndex } = evt;
+                if (oldIndex === newIndex) return;
+                
+                console.log(`[TaskTrackr Debug] Reordering subtasks: ${oldIndex} -> ${newIndex}`);
+                
+                // Reorder the array
+                const item = task.items.splice(oldIndex, 1)[0];
+                task.items.splice(newIndex, 0, item);
+                
+                // Re-render checklist and DOM card to fix indices
+                window.renderSidePaneChecklist(task);
+                window.updateTaskCardDOM(task.id);
+                
+                // Save to backend
+                try {
+                    const payload = formatTaskPayload(task);
+                    if (auth.currentUser) {
+                        await setDoc(doc(db, 'users', auth.currentUser.uid, 'local_tasks', task.id), { items: payload.items, updated: new Date() }, { merge: true });
+                    }
+                    if (task.source !== 'local') {
+                        await api(`/task/${task.id}`, 'POST', payload);
+                    }
+                    saveTaskCacheToStorage(taskCache);
+                } catch(e) {
+                    console.error("Error saving subtask order", e);
+                    // Revert order on failure
+                    const reverted = task.items.splice(newIndex, 1)[0];
+                    task.items.splice(oldIndex, 0, reverted);
                     window.renderSidePaneChecklist(task);
                     window.updateTaskCardDOM(task.id);
-                    
-                    // Save to backend
-                    try {
-                        const payload = formatTaskPayload(task);
-                        if (auth.currentUser) {
-                            await setDoc(doc(db, 'users', auth.currentUser.uid, 'local_tasks', task.id), { items: payload.items, updated: new Date() }, { merge: true });
-                        }
-                        if (task.source !== 'local') {
-                            await api(`/task/${task.id}`, 'POST', payload);
-                        }
-                    } catch(e) {
-                        console.error("Error saving subtask order", e);
-                        showToast("Failed to save order", "error");
-                    }
+                    showToast("Failed to save order", "error");
                 }
-            };
-            window.activeSortables.push(new Sortable(internalList, opts));
-        }
-    }, 50);
+            }
+        };
+        window._checklistSortable = new Sortable(internalList, opts);
+    }
 };
 
         window.addInlineSubtask = async (e, taskId) => {
@@ -7723,57 +7943,73 @@ window.renderSidePaneChecklist = (task) => {
             // Overlay layer that sits perfectly on top of the grid to hold events without blocking background clicks
             let overlayHtml = '<div class="absolute top-0 bottom-0 z-30 pointer-events-none pr-4" style="left: 66px; right: 0; padding-left: 16px;">';
 
-            for(let hour = 6; hour <= 23; hour++) {
-                const hourTasks = timeTasks.filter(t => {
-                    const start = new Date(t.startDate || t.dueDate);
-                    let startHour = start.getHours();
-                    if (startHour < 6) startHour = 6; 
-                    return startHour === hour;
-                });
+            // Pre-compute interval layout across all timeTasks so multi-hour overlapping blocks don't collide
+            const layoutItems = timeTasks.map(t => {
+                const rawStart = new Date(t.startDate || t.dueDate);
+                const rawEnd = new Date(t.dueDate || t.startDate);
+                let startMin = rawStart.getHours() * 60 + rawStart.getMinutes();
+                let endMin = rawEnd.getHours() * 60 + rawEnd.getMinutes();
+                if (endMin <= startMin) endMin = startMin + 30;
+                if (endMin - startMin >= 24 * 60) endMin = startMin + 60;
+                const clippedStart = Math.max(6 * 60, startMin);
+                const clippedEnd = Math.min(24 * 60, Math.max(clippedStart + 30, endMin));
+                return { task: t, startMin: clippedStart, endMin: clippedEnd, col: 0, totalCols: 1 };
+            }).sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
 
+            // Group overlapping intervals into connected clusters and assign columns greedily
+            let cluster = [];
+            let clusterEnd = -1;
+            const finalizeCluster = (items) => {
+                if (items.length === 0) return;
+                const colEnds = [];
+                items.forEach(item => {
+                    let colIdx = colEnds.findIndex(end => end <= item.startMin);
+                    if (colIdx === -1) {
+                        colIdx = colEnds.length;
+                        colEnds.push(item.endMin);
+                    } else {
+                        colEnds[colIdx] = item.endMin;
+                    }
+                    item.col = colIdx;
+                });
+                const maxCols = Math.max(1, colEnds.length);
+                items.forEach(item => { item.totalCols = maxCols; });
+            };
+            layoutItems.forEach(item => {
+                if (item.startMin >= clusterEnd) {
+                    finalizeCluster(cluster);
+                    cluster = [item];
+                    clusterEnd = item.endMin;
+                } else {
+                    cluster.push(item);
+                    if (item.endMin > clusterEnd) clusterEnd = item.endMin;
+                }
+            });
+            finalizeCluster(cluster);
+
+            overlayHtml += layoutItems.map(({ task: t, startMin, endMin, col, totalCols }) => {
+                const durationHours = (endMin - startMin) / 60;
+                const displayTask = { ...t };
+                displayTask.content = '';
+                displayTask.items = [];
+                const offsetTop = ((startMin - 6 * 60) / 60) * 70;
+                const h = Math.round(durationHours * 70);
+                const colWidth = 100 / totalCols;
+                const leftPct = col * colWidth;
+                const isLast = col === totalCols - 1;
+                const widthCalc = isLast ? `calc(${colWidth}% - 48px)` : `calc(${colWidth}% - 4px)`;
+                const cardZ = Math.round(50 - Math.min(24, durationHours));
+
+                displayTask._customStyle = `height: ${h}px !important; min-height: ${h}px !important; max-height: ${h}px !important; position: absolute !important; top: ${offsetTop}px !important; left: ${leftPct}% !important; width: ${widthCalc} !important; z-index: ${cardZ} !important; margin: 0 !important; overflow: hidden !important; pointer-events: auto !important;`;
+                const hideMetaClass = durationHours <= 1 ? '[&_.card-meta]:hidden [&_.card-inner]:!p-2 [&_.card-inner]:justify-center' : '[&_.card-inner]:!p-3';
+                displayTask._customClass = `shadow-xl ring-1 ring-black/20 hover:z-[60] !mb-0 ${hideMetaClass}`;
+                return renderTaskCard(displayTask);
+            }).join('');
+
+            for(let hour = 6; hour <= 23; hour++) {
                 const ampm = hour >= 12 ? 'PM' : 'AM';
                 const displayHour = hour > 12 ? hour - 12 : (hour === 0 ? 12 : hour);
                 const isCurrentHour = isToday && now.getHours() === hour;
-
-                // Build Tasks for the Overlay
-                if (hourTasks.length > 0) {
-                    const colWidth = 100 / Math.max(1, hourTasks.length);
-
-                    overlayHtml += hourTasks.map((t, idx) => {
-                        const start = new Date(t.startDate || t.dueDate);
-                        const end = new Date(t.dueDate || t.startDate);
-                        let durationHours = (end - start) / (1000 * 60 * 60);
-                        
-                        if (durationHours <= 0) durationHours = 0.5; // Min 30 mins for visibility
-                        if (durationHours >= 24) durationHours = 1; // Failsafe for rogue all-day events
-                        
-                        const displayTask = { ...t };
-                        displayTask.content = ''; // Strip descriptions to fit strict timeline height
-                        displayTask.items = []; // Strip subtasks
-                        
-                        const startMins = start.getHours() < 6 ? 0 : start.getMinutes();
-                        // Top offset is relative to the ENTIRE grid, not just the hour block
-                        const offsetTop = ((hour - 6) * 70) + ((startMins / 60) * 70); 
-                        const h = Math.round(durationHours * 70);
-                        
-                        const leftPct = idx * colWidth;
-                        const isLast = idx === hourTasks.length - 1;
-                        // Leave a guaranteed 48px gutter on the right so users can ALWAYS click the hour background!
-                        const widthCalc = isLast ? `calc(${colWidth}% - 48px)` : `calc(${colWidth}% - 4px)`;
-                        
-                        // Dynamic Z-Index based on duration so short events sit above long events
-                        const cardZ = Math.round(50 - Math.min(24, durationHours));
-
-                        // Enforce absolute positioning and pointer-events-auto to re-enable clicking on the card itself
-                        displayTask._customStyle = `height: ${h}px !important; min-height: ${h}px !important; max-height: ${h}px !important; position: absolute !important; top: ${offsetTop}px !important; left: ${leftPct}% !important; width: ${widthCalc} !important; z-index: ${cardZ} !important; margin: 0 !important; overflow: hidden !important; pointer-events: auto !important;`;
-                        
-                        // Hide meta footer if the event is too short to display it
-                        const hideMetaClass = durationHours <= 1 ? '[&_.card-meta]:hidden [&_.card-inner]:!p-2 [&_.card-inner]:justify-center' : '[&_.card-inner]:!p-3';
-                        displayTask._customClass = `shadow-xl ring-1 ring-black/20 hover:z-[60] !mb-0 ${hideMetaClass}`;
-                        
-                        return renderTaskCard(displayTask);
-                    }).join('');
-                }
 
                 // Build Background Grid Row
                 gridHtml += `
@@ -7800,7 +8036,7 @@ window.renderSidePaneChecklist = (task) => {
         };
         window.addEventListener('click', (e) => {
             if (!e.target.closest('.card') && !e.target.closest('#context-menu')) {
-                document.getElementById('context-menu').classList.add('hidden');
+                document.getElementById('context-menu')?.classList.add('hidden');
             }
             if (!e.target.closest('#multi-project-dropdown-wrapper') && !e.target.closest('#multi-project-dropdown')) {
                 const md = document.getElementById('multi-project-dropdown');
@@ -7922,6 +8158,10 @@ window.toggleZenMode = (taskId = null) => {
             if (zQueue) zQueue.classList.add('hidden');
         }
 
+        if (window._zenCloseTimer) {
+            clearTimeout(window._zenCloseTimer);
+            window._zenCloseTimer = null;
+        }
         // Show Overlay
         overlay.classList.remove('hidden');
         void overlay.offsetWidth; // Force reflow
@@ -7953,10 +8193,12 @@ window.toggleZenMode = (taskId = null) => {
     } else {
         // --- CLOSE ZEN MODE ---
         overlay.classList.add('opacity-0');
-        setTimeout(() => {
+        if (window._zenCloseTimer) clearTimeout(window._zenCloseTimer);
+        window._zenCloseTimer = setTimeout(() => {
             overlay.classList.add('hidden');
             document.body.classList.remove('overflow-hidden');
             window.currentZenId = null;
+            window._zenCloseTimer = null;
             // Clear interval to save resources
             if (window.zenInterval) {
                 clearInterval(window.zenInterval);
@@ -7966,19 +8208,27 @@ window.toggleZenMode = (taskId = null) => {
     }
 };
 
+window.completeZenTask = async () => {
+    const tid = window.currentZenId;
+    if (tid && tid !== 'focus') {
+        const task = taskCache.find(t => t.id === tid);
+        await window.completeTask(task ? task.projectId : null, tid, null);
+    }
+    window.toggleZenMode();
+};
+
 /* --- SCRATCHPAD LOGIC --- */
 const scratchpadKey = 'tasktrackr_scratchpad';
-const scratchEl = document.getElementById('scratchpad-area');
-
-// Load saved content
-if(localStorage.getItem(scratchpadKey)) {
-    scratchEl.value = localStorage.getItem(scratchpadKey);
-}
-
-// Auto-save
-scratchEl.addEventListener('input', () => {
-    localStorage.setItem(scratchpadKey, scratchEl.value);
-});
+const initScratchpad = () => {
+    const scratchEl = document.getElementById('scratchpad-area');
+    if (!scratchEl) return;
+    if (localStorage.getItem(scratchpadKey)) {
+        scratchEl.value = localStorage.getItem(scratchpadKey);
+    }
+    scratchEl.addEventListener('input', () => {
+        localStorage.setItem(scratchpadKey, scratchEl.value);
+    });
+};
 
 window.toggleScratchpad = () => {
     document.getElementById('scratchpad-drawer').classList.toggle('open');
@@ -8033,6 +8283,7 @@ document.addEventListener('keydown', (e) => {
 });
         
         window.addEventListener('DOMContentLoaded', () => { 
+            initScratchpad();
             // Update Login Button Logic to include state
             document.getElementById('login-btn').onclick = () => { 
                 const state = encodeURIComponent(window.location.pathname); // Return here
@@ -8188,7 +8439,7 @@ window.renderReviewCard = () => {
         <h2 class="app-section-title mb-4">${escapeHtml(task.title)}</h2>
         <div class="text-gray-400 text-sm mb-6 max-h-48 overflow-y-auto w-full custom-scrollbar">${content}</div>
         <div class="flex flex-wrap justify-center gap-2">
-            ${(task.tags || []).map(t => `<span class="px-2 py-1 bg-gray-800 rounded text-xs text-gray-400 border border-gray-700">#${t}</span>`).join('')}
+            ${(task.tags || []).map(t => `<span class="px-2 py-1 bg-gray-800 rounded text-xs text-gray-400 border border-gray-700">#${escapeHtml(t)}</span>`).join('')}
         </div>
     `;
     container.appendChild(card);
@@ -8209,30 +8460,50 @@ window.reviewAction = async (action, payload = null) => {
 
     // Logic
     setTimeout(async () => {
-        if (action === 'delete') {
-            await api(`/project/${task.projectId}/task/${task.id}`, 'DELETE');
-            // Remove from cache locally
-            const idx = taskCache.findIndex(t => t.id === task.id);
-            if(idx > -1) taskCache.splice(idx, 1);
-        } 
-        else if (action === 'complete') {
-            await window.completeTask(task.projectId, task.id, null);
-        }
-        else if (action === 'schedule') {
-            let newDate = payload;
-            if (payload === 'today') newDate = new Date().toISOString();
-            else if (payload === 'tomorrow') {
-                 const d = new Date(); d.setDate(d.getDate() + 1);
-                 newDate = d.toISOString();
-            } else {
-                 newDate = new Date(payload).toISOString();
+        try {
+            const isLocal = task.source === 'local' || (task.projectId && String(task.projectId).startsWith('local_proj_')) || (projectMap[task.projectId] && projectMap[task.projectId].kind === 'local_list');
+            const isGoogle = task.source === 'google' || task.kind === 'google';
+            const isReadOnly = task.source === 'google_calendar' || task.kind === 'google_calendar';
+
+            if (action === 'delete') {
+                if (!isReadOnly) {
+                    if (auth.currentUser) await deleteDoc(doc(db, 'users', auth.currentUser.uid, 'local_tasks', task.id)).catch(() => {});
+                    if (isGoogle) await googleApi(`lists/${task.projectId}/tasks/${task.id}`, 'DELETE');
+                    else if (!isLocal) await api(`/project/${task.projectId}/task/${task.id}`, 'DELETE');
+                    const idx = taskCache.findIndex(t => t.id === task.id);
+                    if (idx > -1) taskCache.splice(idx, 1);
+                    saveTaskCacheToStorage(taskCache);
+                }
+            } 
+            else if (action === 'complete') {
+                await window.completeTask(task.projectId, task.id, null);
             }
-            
-            // Optimistic update
-            task.dueDate = newDate.replace(/\.\d{3}Z$/, '+0000');
-            renderApp();
-            
-            await api(`/task/${task.id}`, 'POST', { projectId: task.projectId, dueDate: task.dueDate });
+            else if (action === 'schedule' && !isReadOnly) {
+                let newDate = payload;
+                if (payload === 'today') newDate = new Date().toISOString();
+                else if (payload === 'tomorrow') {
+                     const d = new Date(); d.setDate(d.getDate() + 1);
+                     newDate = d.toISOString();
+                } else {
+                     newDate = new Date(payload).toISOString();
+                }
+                
+                // Optimistic update
+                task.dueDate = newDate.replace(/\.\d{3}Z$/, '+0000');
+                saveTaskCacheToStorage(taskCache);
+                renderApp();
+                
+                if (isLocal) {
+                    if (auth.currentUser) await setDoc(doc(db, 'users', auth.currentUser.uid, 'local_tasks', task.id), { dueDate: task.dueDate, updated: new Date() }, { merge: true });
+                } else if (isGoogle) {
+                    await googleApi(`lists/${task.projectId}/tasks/${task.id}`, 'PATCH', { due: new Date(task.dueDate).toISOString() });
+                } else {
+                    await api(`/task/${task.id}`, 'POST', formatTaskPayload(task));
+                }
+            }
+        } catch (err) {
+            console.error('Review action failed:', err);
+            showToast('Failed to apply review action', 'error');
         }
         
         // Move next
@@ -8250,36 +8521,39 @@ window.closeReviewMode = () => {
 
 // Keyboard shortcuts for Review Mode
 document.addEventListener('keydown', (e) => {
-    if (document.getElementById('review-modal').classList.contains('hidden')) return;
+    const reviewModal = document.getElementById('review-modal');
+    if (!reviewModal || reviewModal.classList.contains('hidden')) return;
+    if (e.target.matches('input, textarea, select, [contenteditable], [contenteditable="true"]')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     
-    if (e.key === 'Delete' || e.key === 'Backspace') window.reviewAction('delete');
-    if (e.key === 'ArrowRight') window.reviewAction('skip');
-    if (e.key === 'Enter') window.reviewAction('complete');
-    if (e.key.toLowerCase() === 't') window.reviewAction('schedule', 'today');
-    if (e.key.toLowerCase() === 'w') window.reviewAction('schedule', 'tomorrow'); 
-    if (e.key.toLowerCase() === 's') document.getElementById('review-date-picker').showPicker();
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); window.reviewAction('delete'); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); window.reviewAction('skip'); }
+    if (e.key === 'Enter') { e.preventDefault(); window.reviewAction('complete'); }
+    if (e.key.toLowerCase() === 't') { e.preventDefault(); window.reviewAction('schedule', 'today'); }
+    if (e.key.toLowerCase() === 'w') { e.preventDefault(); window.reviewAction('schedule', 'tomorrow'); }
+    if (e.key.toLowerCase() === 's') { e.preventDefault(); document.getElementById('review-date-picker')?.showPicker(); }
 });
     </script>
 
-    <div id="bulk-toolbar" class="fixed bottom-6 left-1/2 transform -translate-x-1/2 bg-white dark:bg-[#1f2937] text-gray-900 dark:text-gray-100 border border-gray-600 shadow-2xl rounded-full px-6 py-3 flex items-center gap-4 z-50 transition-all duration-300 translate-y-24 opacity-0">
-        <div class="flex items-center gap-2 border-r border-gray-600 pr-4 mr-2"><span id="bulk-count" class="bg-blue-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">0</span><span class="text-sm font-bold text-gray-300">Selected</span></div>
+    <div id="bulk-toolbar" class="fixed bottom-6 left-1/2 transform -translate-x-1/2 bg-white dark:bg-[#1f2937] text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-gray-600 shadow-2xl rounded-full px-6 py-3 flex items-center gap-4 z-50 transition-all duration-300 translate-y-24 opacity-0">
+        <div class="flex items-center gap-2 border-r border-gray-200 dark:border-gray-600 pr-4 mr-2"><span id="bulk-count" class="bg-blue-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">0</span><span class="text-sm font-bold text-gray-700 dark:text-gray-300">Selected</span></div>
         
-        <button onclick="window.bulkAction('today')" class="text-gray-400 hover:text-black dark:hover:text-white flex flex-col items-center group" title="Move to Today"><i class="fa-solid fa-calendar-day text-lg group-hover:text-blue-500 transition"></i><span class="text-[10px] font-bold mt-1">Today</span></button>
-        <button onclick="window.bulkAction('tomorrow')" class="text-gray-400 hover:text-white flex flex-col items-center group" title="Move to Tomorrow"><i class="fa-solid fa-sun text-lg group-hover:text-yellow-500 transition"></i><span class="text-[10px] font-bold mt-1">Tomorrow</span></button>
+        <button onclick="window.bulkAction('today')" class="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white flex flex-col items-center group" title="Move to Today"><i class="fa-solid fa-calendar-day text-lg group-hover:text-blue-500 transition"></i><span class="text-[10px] font-bold mt-1">Today</span></button>
+        <button onclick="window.bulkAction('tomorrow')" class="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white flex flex-col items-center group" title="Move to Tomorrow"><i class="fa-solid fa-sun text-lg group-hover:text-yellow-500 transition"></i><span class="text-[10px] font-bold mt-1">Tomorrow</span></button>
         
-        <div class="relative group"><button onclick="document.getElementById('bulk-date-picker').showPicker()" class="text-gray-400 hover:text-white flex flex-col items-center group" title="Pick Date"><i class="fa-regular fa-calendar text-lg group-hover:text-green-500 transition"></i><span class="text-[10px] font-bold mt-1">Date</span></button><input type="date" id="bulk-date-picker" onchange="window.bulkAction('specific', this.value)" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full"></div>
+        <div class="relative group"><button onclick="document.getElementById('bulk-date-picker').showPicker()" class="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white flex flex-col items-center group" title="Pick Date"><i class="fa-regular fa-calendar text-lg group-hover:text-green-500 transition"></i><span class="text-[10px] font-bold mt-1">Date</span></button><input type="date" id="bulk-date-picker" onchange="window.bulkAction('specific', this.value)" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full"></div>
         
-        <button onclick="window.bulkAction('nodate')" class="text-gray-400 hover:text-red-400 flex flex-col items-center group" title="Clear Date">
+        <button onclick="window.bulkAction('nodate')" class="text-gray-500 dark:text-gray-400 hover:text-red-500 dark:hover:text-red-400 flex flex-col items-center group" title="Clear Date">
             <i class="fa-solid fa-calendar-xmark text-lg transition"></i>
             <span class="text-[10px] font-bold mt-1">No Date</span>
         </button>
 
-        <div class="w-px h-8 bg-gray-600 mx-1"></div>
+        <div class="w-px h-8 bg-gray-200 dark:bg-gray-600 mx-1"></div>
         
         <select id="bulk-project-select" onchange="window.bulkAction('project', this.value)" class="bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-xs font-bold border border-gray-300 dark:border-gray-600 rounded-xl px-2 py-1.5 outline-none focus:border-purple-500 transition cursor-pointer max-w-[130px] truncate shadow-sm">
             </select>
 
-        <select id="bulk-context-select" onchange="window.bulkAction('context', this.value)" class="bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-xs font-bold border border-gray-300 dark:border-gray-600 rounded-xl px-2 py-1.5 outline-none focus:border-blue-500 transition cursor-pointer max-w-[110px] shadow-sm">
+        <select id="bulk-context-select" onchange="window.bulkAction('context', this.value); this.selectedIndex = 0;" class="bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-xs font-bold border border-gray-300 dark:border-gray-600 rounded-xl px-2 py-1.5 outline-none focus:border-blue-500 transition cursor-pointer max-w-[110px] shadow-sm">
             <!-- Context categorisation selector for bulk updates -->
             <option value="" disabled selected>Context</option>
             <option value="inherit">Inherit</option>
@@ -8288,7 +8562,7 @@ document.addEventListener('keydown', (e) => {
             <option value="personal">Personal</option>
         </select>
 
-        <select id="bulk-priority-select" onchange="window.bulkAction('priority', this.value)" class="bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-xs font-bold border border-gray-300 dark:border-gray-600 rounded-xl px-2 py-1.5 outline-none focus:border-orange-500 transition cursor-pointer max-w-[90px] shadow-sm">
+        <select id="bulk-priority-select" onchange="window.bulkAction('priority', this.value); this.selectedIndex = 0;" class="bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-xs font-bold border border-gray-300 dark:border-gray-600 rounded-xl px-2 py-1.5 outline-none focus:border-orange-500 transition cursor-pointer max-w-[90px] shadow-sm">
             <option value="" disabled selected>Priority</option>
             <option value="5">High</option>
             <option value="3">Medium</option>
@@ -8296,58 +8570,58 @@ document.addEventListener('keydown', (e) => {
             <option value="0">None</option>
         </select>
 
-        <div class="w-px h-8 bg-gray-600 mx-1"></div>
+        <div class="w-px h-8 bg-gray-200 dark:bg-gray-600 mx-1"></div>
 
-        <button onclick="window.bulkAction('complete')" class="text-gray-400 hover:text-green-500 flex flex-col items-center group" title="Complete Tasks">
+        <button onclick="window.bulkAction('complete')" class="text-gray-500 dark:text-gray-400 hover:text-green-600 dark:hover:text-green-500 flex flex-col items-center group" title="Complete Tasks">
             <i class="fa-solid fa-check-double text-lg transition"></i>
             <span class="text-[10px] font-bold mt-1">Done</span>
         </button>
-        <button onclick="window.bulkAction('delete')" class="text-gray-400 hover:text-red-500 flex flex-col items-center group" title="Delete"><i class="fa-solid fa-trash text-lg transition"></i><span class="text-[10px] font-bold mt-1">Trash</span></button>
+        <button onclick="window.bulkAction('delete')" class="text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-500 flex flex-col items-center group" title="Delete"><i class="fa-solid fa-trash text-lg transition"></i><span class="text-[10px] font-bold mt-1">Trash</span></button>
         
-        <button onclick="window.clearSelection()" class="ml-2 text-xs font-bold text-gray-500 hover:text-white border border-gray-600 px-3 py-1.5 rounded-xl hover:bg-gray-700 transition">Cancel</button>
+        <button onclick="window.clearSelection()" class="ml-2 text-xs font-bold text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white border border-gray-300 dark:border-gray-600 px-3 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 transition">Cancel</button>
     </div>
 
-    <div id="context-menu" class="fixed z-50 bg-white dark:bg-[#1f2937] text-gray-900 dark:text-gray-200 border border-gray-700 rounded-lg shadow-2xl py-1 w-48 hidden flex-col max-h-[90vh] overflow-y-auto">
-        <button onclick="window.handleContextAction('complete')" class="text-left px-4 py-2 text-sm text-green-400 hover:bg-green-900/20 transition flex items-center gap-2">
+    <div id="context-menu" role="menu" class="fixed z-50 bg-white dark:bg-[#1f2937] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-lg shadow-2xl py-1 w-48 hidden flex-col max-h-[90vh] overflow-y-auto">
+        <button role="menuitem" onclick="window.handleContextAction('complete')" class="text-left px-4 py-2 text-sm text-green-600 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/20 transition flex items-center gap-2">
             <i class="fa-solid fa-check text-xs w-4"></i> Complete
         </button>
-        <div class="h-px bg-gray-700 my-1"></div>
-        <button onclick="window.handleContextAction('edit')" class="text-left px-4 py-2 text-sm text-gray-200 hover:bg-blue-600 hover:text-white transition flex items-center gap-2">
+        <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
+        <button role="menuitem" onclick="window.handleContextAction('edit')" class="text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-blue-600 hover:text-white transition flex items-center gap-2">
             <i class="fa-solid fa-pen text-xs w-4"></i> Edit
         </button>
-        <button onclick="window.handleContextAction('focus-now')" class="text-left px-4 py-2 text-sm text-gray-200 hover:bg-orange-600 hover:text-white transition flex items-center gap-2">
-            <i class="fa-solid fa-bullseye text-xs w-4 text-orange-400"></i> Toggle Focus Now
+        <button role="menuitem" onclick="window.handleContextAction('focus-now')" class="text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-orange-600 hover:text-white transition flex items-center gap-2">
+            <i class="fa-solid fa-bullseye text-xs w-4 text-orange-500 dark:text-orange-400"></i> Toggle Focus Now
         </button>
-        <div class="h-px bg-gray-700 my-1"></div>
-        <button onclick="window.handleContextAction('inbox')" class="text-left px-4 py-2 text-sm text-gray-200 hover:bg-gray-700 transition flex items-center gap-2">
-            <i class="fa-solid fa-inbox text-xs w-4 text-blue-400"></i> Move to Inbox
+        <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
+        <button role="menuitem" onclick="window.handleContextAction('inbox')" class="text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
+            <i class="fa-solid fa-inbox text-xs w-4 text-blue-500 dark:text-blue-400"></i> Move to Inbox
         </button>
-        <button onclick="window.handleContextAction('today')" class="text-left px-4 py-2 text-sm text-gray-200 hover:bg-gray-700 transition flex items-center gap-2">
-            <i class="fa-solid fa-calendar-day text-xs w-4 text-green-400"></i> Set to Today
+        <button role="menuitem" onclick="window.handleContextAction('today')" class="text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
+            <i class="fa-solid fa-calendar-day text-xs w-4 text-green-500 dark:text-green-400"></i> Set to Today
         </button>
-        <button onclick="window.handleContextAction('tomorrow')" class="text-left px-4 py-2 text-sm text-gray-200 hover:bg-gray-700 transition flex items-center gap-2">
-            <i class="fa-solid fa-sun text-xs w-4 text-yellow-400"></i> Set to Tomorrow
+        <button role="menuitem" onclick="window.handleContextAction('tomorrow')" class="text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
+            <i class="fa-solid fa-sun text-xs w-4 text-yellow-500 dark:text-yellow-400"></i> Set to Tomorrow
         </button>
-        <div class="h-px bg-gray-700 my-1"></div>
+        <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
         <div class="px-3 py-1 text-[10px] font-bold text-gray-500 uppercase">Priority</div>
-        <button onclick="window.handleContextAction('priority-5')" class="text-left px-4 py-1.5 text-sm text-red-400 hover:bg-gray-700 transition flex items-center gap-2">
+        <button role="menuitem" onclick="window.handleContextAction('priority-5')" class="text-left px-4 py-1.5 text-sm text-red-600 dark:text-red-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
             <i class="fa-solid fa-flag text-xs w-4"></i> High
         </button>
-        <button onclick="window.handleContextAction('priority-3')" class="text-left px-4 py-1.5 text-sm text-yellow-400 hover:bg-gray-700 transition flex items-center gap-2">
+        <button role="menuitem" onclick="window.handleContextAction('priority-3')" class="text-left px-4 py-1.5 text-sm text-yellow-600 dark:text-yellow-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
             <i class="fa-solid fa-flag text-xs w-4"></i> Medium
         </button>
-        <button onclick="window.handleContextAction('priority-1')" class="text-left px-4 py-1.5 text-sm text-blue-400 hover:bg-gray-700 transition flex items-center gap-2">
+        <button role="menuitem" onclick="window.handleContextAction('priority-1')" class="text-left px-4 py-1.5 text-sm text-blue-600 dark:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
             <i class="fa-solid fa-flag text-xs w-4"></i> Low
         </button>
-        <button onclick="window.handleContextAction('priority-0')" class="text-left px-4 py-1.5 text-sm text-gray-400 hover:bg-gray-700 transition flex items-center gap-2">
+        <button role="menuitem" onclick="window.handleContextAction('priority-0')" class="text-left px-4 py-1.5 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
             <i class="fa-regular fa-flag text-xs w-4"></i> None
         </button>
-        <div class="h-px bg-gray-700 my-1"></div>
-        <button onclick="window.handleContextAction('hide')" class="text-left px-4 py-2 text-sm text-gray-400 hover:bg-gray-700 transition flex items-center gap-2">
+        <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
+        <button role="menuitem" onclick="window.handleContextAction('hide')" class="text-left px-4 py-2 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
             <i class="fa-solid fa-eye-slash text-xs w-4"></i> Hide Task
         </button>
-        <div class="h-px bg-gray-700 my-1"></div>
-        <button onclick="window.handleContextAction('delete')" class="text-left px-4 py-2 text-sm text-red-400 hover:bg-red-900/20 transition flex items-center gap-2">
+        <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
+        <button role="menuitem" onclick="window.handleContextAction('delete')" class="text-left px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition flex items-center gap-2">
             <i class="fa-solid fa-trash text-xs w-4"></i> Delete
         </button>
     </div>
@@ -8384,16 +8658,16 @@ document.addEventListener('keydown', (e) => {
             </div>
         </div>
 
-        <button id="zen-complete-btn" onclick="window.completeTask(currentZenId, currentZenId, null); window.toggleZenMode()" class="px-8 py-4 bg-green-600 hover:bg-green-500 text-white rounded-2xl font-bold text-lg shadow-sm shadow-green-900/20 transition transform hover:scale-105 flex items-center gap-3 mx-auto">
+        <button id="zen-complete-btn" onclick="window.completeZenTask()" class="px-8 py-4 bg-green-600 hover:bg-green-500 text-white rounded-2xl font-bold text-lg shadow-sm shadow-green-900/20 transition transform hover:scale-105 flex items-center gap-3 mx-auto">
             <i class="fa-solid fa-check"></i> Complete Active Task
         </button>
     </div>
 </div>
 
-<div id="scratchpad-drawer" class="fixed top-0 right-0 bottom-0 w-96 max-w-[90vw] z-[60] border-l border-gray-700 shadow-2xl flex flex-col">
+<div id="scratchpad-drawer" role="dialog" aria-label="Brain Dump Scratchpad" class="fixed top-0 right-0 bottom-0 w-96 max-w-[90vw] z-[60] border-l border-gray-700 shadow-2xl flex flex-col">
     <div class="p-6 border-b border-gray-700 bg-gray-800/50 flex justify-between items-center shrink-0">
         <h2 class="app-section-title flex items-center gap-2"><i class="fa-solid fa-brain text-pink-500"></i> Brain Dump</h2>
-        <button onclick="window.toggleScratchpad()" class="text-gray-400 hover:text-white"><i class="fa-solid fa-chevron-right"></i></button>
+        <button aria-label="Close Scratchpad" onclick="window.toggleScratchpad()" class="text-gray-400 hover:text-white"><i class="fa-solid fa-chevron-right"></i></button>
     </div>
 
     <div class="flex-grow relative">
@@ -8410,34 +8684,34 @@ document.addEventListener('keydown', (e) => {
 
 <div id="custom-mobile-nav" class="lg:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-gray-900/95 border-t border-gray-200 dark:border-gray-800 flex justify-around items-center h-[72px] z-[9999] px-2 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]" style="padding-bottom: env(safe-area-inset-bottom);">
     
-    <div onclick="window.location.hash = '#classic/inbox'" id="mob-nav-inbox" class="mobile-nav-item">
+    <button type="button" onclick="window.location.hash = '#classic/inbox'" id="mob-nav-inbox" class="mobile-nav-item" aria-label="Inbox">
         <i class="fa-solid fa-inbox text-xl mb-0.5 pointer-events-none"></i>
         <span class="text-[10px] font-semibold tracking-wide pointer-events-none">Inbox</span>
-    </div>
+    </button>
     
-    <div onclick="window.location.hash = '#classic/today'" id="mob-nav-today" class="mobile-nav-item">
+    <button type="button" onclick="window.location.hash = '#classic/today'" id="mob-nav-today" class="mobile-nav-item" aria-label="Today">
         <i class="fa-solid fa-calendar-day text-xl mb-0.5 pointer-events-none"></i>
         <span class="text-[10px] font-semibold tracking-wide pointer-events-none">Today</span>
-    </div>
+    </button>
     
     <div class="relative w-16 h-full flex justify-center">
-        <div onclick="window.openQuickAddPopup()" class="absolute -top-7 bg-gradient-to-tr from-blue-600 to-blue-500 text-white rounded-full w-14 h-14 flex items-center justify-center shadow-[0_8px_20px_rgba(59,130,246,0.4)] border-[4px] border-white dark:border-gray-900 transition-transform active:scale-90 cursor-pointer">
+        <button type="button" onclick="window.openQuickAddPopup()" aria-label="Quick Add Task" class="absolute -top-7 bg-gradient-to-tr from-blue-600 to-blue-500 text-white rounded-full w-14 h-14 flex items-center justify-center shadow-[0_8px_20px_rgba(59,130,246,0.4)] border-[4px] border-white dark:border-gray-900 transition-transform active:scale-90 cursor-pointer">
             <i class="fa-solid fa-plus text-2xl drop-shadow-md pointer-events-none"></i>
-        </div>
+        </button>
     </div>
     
-    <div onclick="window.location.hash = '#calendar/all'" id="mob-nav-calendar" class="mobile-nav-item">
+    <button type="button" onclick="window.location.hash = '#calendar/all'" id="mob-nav-calendar" class="mobile-nav-item" aria-label="Calendar">
         <i class="fa-regular fa-calendar text-xl mb-0.5 pointer-events-none"></i>
         <span class="text-[10px] font-semibold tracking-wide pointer-events-none">Calendar</span>
-    </div>
+    </button>
     
-    <div onclick="window.toggleSidebar()" class="mobile-nav-item">
+    <button type="button" onclick="window.toggleSidebar()" class="mobile-nav-item" aria-label="Menu">
         <i class="fa-solid fa-bars-staggered text-xl mb-0.5 pointer-events-none"></i>
         <span class="text-[10px] font-semibold tracking-wide pointer-events-none">Menu</span>
-    </div>
+    </button>
 </div>
 
-<button onclick="window.openAddTaskModal()" class="fab-add hidden lg:flex" title="Create New Task">
+<button type="button" onclick="window.openAddTaskModal()" class="fab-add hidden lg:flex" title="Create New Task" aria-label="Create New Task">
     <i class="fa-solid fa-plus"></i>
 </button>
 
