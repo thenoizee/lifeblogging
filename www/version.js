@@ -1,2 +1,2 @@
 // Lightweight version export so pages don't have to parse 500KB+ changelog-data.js on boot
-export const APP_VERSION = "v18.2.0-alpha";
+export const APP_VERSION = "v18.3.0-alpha";

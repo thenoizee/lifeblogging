@@ -161,6 +161,36 @@ body {
         .calendar-day.drag-over { background: rgba(59, 130, 246, 0.3); box-shadow: inset 0 0 0 2px var(--primary); }
         .calendar-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; margin-right: 2px; }
 
+        /* Overview Split View (Top 1/3 Events Calendar, Bottom 2/3 Classic List) */
+        .overview-container { display: flex; flex-direction: column; height: 100%; gap: 0; overflow: hidden; }
+        .overview-calendar-pane { height: 33.3333%; min-height: 170px; flex-shrink: 0; display: flex; flex-direction: column; overflow: hidden; transition: height 0.15s ease; }
+        .overview-calendar-pane.collapsed { height: auto !important; min-height: 0 !important; }
+        .overview-list-pane { flex: 1 1 0%; min-height: 0; overflow-y: auto; }
+        .overview-split-handle { height: 12px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; cursor: row-resize; user-select: none; touch-action: none; }
+        .overview-calendar-grid {
+            display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: minmax(32px, 1fr); gap: 1px;
+            background: rgba(156, 163, 175, 0.22); border: 1px solid rgba(156, 163, 175, 0.22); border-radius: 0.5rem;
+            overflow-y: auto; flex: 1 1 0%; min-height: 0;
+        }
+        .overview-week-grid {
+            display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px;
+            background: rgba(156, 163, 175, 0.22); border: 1px solid rgba(156, 163, 175, 0.22); border-radius: 0.5rem;
+            overflow-y: auto; flex: 1 1 0%; min-height: 0;
+        }
+        .dark .overview-calendar-grid, .dark .overview-week-grid { background: rgba(75, 85, 99, 0.35); border-color: rgba(75, 85, 99, 0.35); }
+        .overview-cal-day { background: var(--card); padding: 0.25rem 0.35rem; cursor: pointer; position: relative; min-height: 32px; display: flex; flex-direction: column; gap: 3px; transition: background 0.15s; overflow: hidden; }
+        @media (hover: hover) { .overview-cal-day:hover { background: var(--bg); } }
+        .overview-cal-day.today { background: rgba(59, 130, 246, 0.14); box-shadow: inset 0 0 0 1.5px rgba(59, 130, 246, 0.65); }
+        .overview-cal-day.selected-day { background: rgba(59, 130, 246, 0.18); box-shadow: inset 0 0 0 2px var(--primary); z-index: 2; }
+        .overview-cal-day.drag-over { background: rgba(59, 130, 246, 0.28); box-shadow: inset 0 0 0 2px var(--primary); }
+        .overview-preview-card { background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 0.75rem; padding: 0.625rem 0.75rem; margin-bottom: 0.75rem; }
+        .dark .overview-preview-card { background: rgba(30, 58, 138, 0.22); border-color: rgba(59, 130, 246, 0.3); }
+        .overview-top-body { display: flex; flex: 1 1 0%; min-height: 0; gap: 0.625rem; }
+        .overview-cal-main { flex: 1 1 0%; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+        .overview-day-panel { width: 250px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--bg); border: 1px solid rgba(156, 163, 175, 0.25); border-radius: 0.625rem; padding: 0.5rem 0.625rem; min-height: 0; overflow: hidden; }
+        @media (min-width: 1280px) { .overview-day-panel { width: 290px; } }
+        @media (max-width: 767px) { .overview-day-panel { display: none; } }
+
         /* Changed background to variable and added dark mode specific override */
         .kanban-col { 
             min-width: 300px; max-width: 320px; flex-shrink: 0; display: flex; flex-direction: column; 
@@ -1018,7 +1048,7 @@ import {
         });
 
         // --- NEW: Advanced View & Filter Hash Routing ---
-        const validTabs = ['classic', 'agenda', 'eisenhower', 'kanban', 'calendar', 'timeline'];
+        const validTabs = ['classic', 'overview', 'agenda', 'eisenhower', 'kanban', 'calendar', 'timeline'];
         let initialHash = window.location.hash ? window.location.hash.substring(1) : '';
         let startingTab = 'classic';
         let startingFilter = 'inbox';
@@ -1041,6 +1071,7 @@ import {
             themeColor: 'blue',
             version: APP_VERSION,
             tabs: [
+                { id: 'overview', label: 'Overview', icon: 'fa-layer-group' },
                 { id: 'classic', label: 'List', icon: 'fa-list' },
                 { id: 'agenda', label: 'Agenda', icon: 'fa-calendar-days' },
                 { id: 'eisenhower', label: 'Matrix', icon: 'fa-border-all' },
@@ -1311,6 +1342,11 @@ window.addEventListener('WidgetAction', (e) => {
             search: '', 
             sortMode: 'date',
             kanbanGroupMode: 'project', // Toggle for Kanban Board grouping
+            overviewCalMode: localStorage.getItem('tasktrackr_overview_cal_mode') || 'month',
+            overviewCalCollapsed: localStorage.getItem('tasktrackr_overview_cal_collapsed') === 'true',
+            overviewSplitPct: parseFloat(localStorage.getItem('tasktrackr_overview_split_pct')) || 33.3333,
+            overviewSelectedDay: null,
+            overviewFilterByDay: false,
             visibleSources: {
                 ticktick: true,
                 google: true,
@@ -2559,7 +2595,9 @@ const fetchGoogleData = async () => {
                             isAllDay: !!(e.start && e.start.date),
                             source: 'google_calendar',
                             kind: 'google_calendar',
-                            calendarId: cal.id
+                            calendarId: cal.id,
+                            location: e.location || '',
+                            htmlLink: e.htmlLink || e.hangoutLink || ''
                         });
                     });
                 }));
@@ -3810,6 +3848,7 @@ const formatTaskPayload = (task) => {
             }
             
             currentState.view = view; 
+            if (view !== 'calendar' && view !== 'overview') currentState.activeCalendarDay = null;
             
             const quickAdd = document.getElementById('quick-add-container'); 
             if(view === 'calendar' || view === 'timeline' || view === 'agenda') {
@@ -3861,7 +3900,7 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
 
             if (!skipHash) {
                 let targetView = currentState.view;
-                if (['inbox', 'today'].includes(filter) && !['classic', 'agenda'].includes(targetView)) {
+                if (['inbox', 'today'].includes(filter) && !['classic', 'agenda', 'overview'].includes(targetView)) {
                     targetView = 'classic';
                 }
                 window.location.hash = `#${targetView}/${filter}`;
@@ -3918,7 +3957,7 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
             const filter = parts[1] || (['calendar','timeline','eisenhower','agenda','kanban'].includes(view) ? 'all' : 'inbox');
             let changed = false;
             
-            if (view !== currentState.view && ['classic', 'agenda', 'eisenhower', 'kanban', 'calendar', 'timeline'].includes(view)) {
+            if (view !== currentState.view && ['classic', 'overview', 'agenda', 'eisenhower', 'kanban', 'calendar', 'timeline'].includes(view)) {
                 currentState.view = view;
                 if (typeof nav !== 'undefined' && nav.setActiveTab) {
                     try { nav.setActiveTab(view); } catch(e){}
@@ -3929,7 +3968,7 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
             }
             if (filter !== currentState.filter) {
                 currentState.filter = filter;
-                if (currentState.view === 'calendar') currentState.activeCalendarDay = null;
+                if (currentState.view === 'calendar' || currentState.view === 'overview') currentState.activeCalendarDay = null;
                 changed = true;
             }
             if (changed) {
@@ -4577,7 +4616,7 @@ window.toggleRepeatOptions = () => {
         if (counterEl) {
             counterEl.textContent = (currentState.filter === 'completed' && window._hasMoreCompleted > 0) ? `${tasks.length}+` : tasks.length;
         }
-        if (currentState.view === 'eisenhower') renderEisenhower(tasks); else if (currentState.view === 'classic') renderClassic(tasks); else if (currentState.view === 'calendar') renderCalendar(tasks); else if (currentState.view === 'kanban') renderKanban(tasks); else if (currentState.view === 'timeline') renderTimeline(tasks); else if (currentState.view === 'agenda') renderAgenda(tasks);
+        if (currentState.view === 'eisenhower') renderEisenhower(tasks); else if (currentState.view === 'classic') renderClassic(tasks); else if (currentState.view === 'overview') renderOverview(tasks); else if (currentState.view === 'calendar') renderCalendar(tasks); else if (currentState.view === 'kanban') renderKanban(tasks); else if (currentState.view === 'timeline') renderTimeline(tasks); else if (currentState.view === 'agenda') renderAgenda(tasks);
         window._hasInitialRendered = true;
         window._lastRenderedTaskSig = getCacheSignature(taskCache);
         window._lastRenderedProjSig = getProjectSignature(projectMap);
@@ -5442,10 +5481,11 @@ const renderTaskCard = (task) => {
             els.content.innerHTML = html;
         };
 
-        const renderClassic = (tasks) => { 
+        const renderClassic = (tasks, targetEl = els.content) => { 
+            if (!targetEl) return;
             if(tasks.length === 0) { 
                 const msgs = { inbox: "Inbox Zero!", today: "All clear for today.", all: "No tasks found.", completed: "No completed tasks." }; 
-                els.content.innerHTML = `<div class="text-center p-12 text-gray-500 flex flex-col items-center">
+                targetEl.innerHTML = `<div class="text-center p-12 text-gray-500 flex flex-col items-center">
                     <div class="bg-gray-200 dark:bg-gray-800/50 p-6 rounded-full mb-4"><i class="fa-solid fa-mug-hot text-4xl opacity-50 text-[var(--primary)]"></i></div>
                     <p class="text-lg font-bold text-gray-400">${msgs[currentState.filter] || "Nothing here."}</p>
                 </div>`; 
@@ -5454,7 +5494,7 @@ const renderTaskCard = (task) => {
             
             if (currentState.filter === 'completed') {
                 if (currentState.sortMode === 'alpha') {
-                    els.content.innerHTML = `<div id="simple-list" class="space-y-2 pb-8">${tasks.map(renderTaskCard).join('')}</div>`;
+                    targetEl.innerHTML = `<div id="simple-list" class="space-y-2 pb-8">${tasks.map(renderTaskCard).join('')}</div>`;
                     return;
                 }
                 const groups = {};
@@ -5511,12 +5551,12 @@ const renderTaskCard = (task) => {
                     ? `<div class="text-center py-4 mt-6 mb-2 text-xs font-bold text-gray-400 bg-gray-50 dark:bg-gray-800/40 rounded-xl border border-dashed border-gray-200 dark:border-gray-700">+ ${window._hasMoreCompleted} older tasks hidden to maintain performance</div>` 
                     : '';
 
-                els.content.innerHTML = `<div id="completed-list" class="pb-8">${html}${moreIndicator}</div>`;
+                targetEl.innerHTML = `<div id="completed-list" class="pb-8">${html}${moreIndicator}</div>`;
                 return;
             }
             
             if (currentState.sortMode === 'alpha') { 
-                els.content.innerHTML = `<div id="simple-list" class="space-y-2 pb-8">${tasks.map(renderTaskCard).join('')}</div>`; 
+                targetEl.innerHTML = `<div id="simple-list" class="space-y-2 pb-8">${tasks.map(renderTaskCard).join('')}</div>`; 
                 return; 
             }
             
@@ -5572,7 +5612,7 @@ const renderTaskCard = (task) => {
             html += renderSection('noDate', 'No Date'); 
             html += renderSection('completed', 'Completed'); 
             html += '</div>';
-            els.content.innerHTML = html; 
+            targetEl.innerHTML = html; 
             ['overdue', 'today', 'tomorrow', 'later', 'noDate', 'completed'].forEach(key => {
                 const el = document.getElementById(`group-${key}`);
                 if (el) {
@@ -5581,6 +5621,487 @@ const renderTaskCard = (task) => {
                     window.activeSortables.push(new Sortable(el, opts));
                 }
             });
+        };
+
+        window.setOverviewCalMode = (mode) => {
+            currentState.overviewCalMode = mode === 'week' ? 'week' : 'month';
+            localStorage.setItem('tasktrackr_overview_cal_mode', currentState.overviewCalMode);
+            renderApp();
+        };
+
+        window.toggleOverviewCalCollapse = () => {
+            currentState.overviewCalCollapsed = !currentState.overviewCalCollapsed;
+            localStorage.setItem('tasktrackr_overview_cal_collapsed', String(currentState.overviewCalCollapsed));
+            renderApp();
+        };
+
+        window.shiftOverviewCalendar = (offset) => {
+            if (currentState.overviewCalMode === 'week') {
+                currentCalendarDate.setDate(currentCalendarDate.getDate() + (offset * 7));
+            } else {
+                currentCalendarDate.setMonth(currentCalendarDate.getMonth() + offset);
+            }
+            renderApp();
+        };
+
+        window.selectOverviewDay = (dateKey) => {
+            if (currentState.overviewSelectedDay === dateKey) {
+                currentState.overviewSelectedDay = null;
+                currentState.overviewFilterByDay = false;
+            } else {
+                currentState.overviewSelectedDay = dateKey;
+            }
+            renderApp();
+        };
+
+        window.toggleOverviewDayFilter = () => {
+            currentState.overviewFilterByDay = !currentState.overviewFilterByDay;
+            renderApp();
+        };
+
+        window.clearOverviewSelectedDay = () => {
+            currentState.overviewSelectedDay = null;
+            currentState.overviewFilterByDay = false;
+            renderApp();
+        };
+
+        const getOverviewEventColor = (ev) => {
+            const calProj = projectMap[ev.calendarId] || projectMap[ev.projectId];
+            const raw = (calProj && calProj.color) || '#EA4335';
+            return typeof sanitizeColor === 'function' ? sanitizeColor(raw, '#EA4335') : raw;
+        };
+
+        const formatOverviewTimeRange = (ev, includeEnd = true) => {
+            if (ev.isAllDay) return 'All Day';
+            const sRaw = ev.startDate || ev.dueDate;
+            if (!sRaw || !String(sRaw).includes('T')) return '';
+            const opts = { hour: '2-digit', minute: '2-digit', hour12: false };
+            const sStr = new Date(sRaw).toLocaleTimeString([], opts);
+            if (!includeEnd || !ev.dueDate || !String(ev.dueDate).includes('T') || ev.dueDate === sRaw) {
+                return sStr;
+            }
+            const eStr = new Date(ev.dueDate).toLocaleTimeString([], opts);
+            return eStr && eStr !== sStr ? `${sStr}–${eStr}` : sStr;
+        };
+
+        /**
+         * Renders the Overview split view: collapsible/resizable events calendar (Month or Week)
+         * with Up Next Today strip & color-coded events in the top pane, and inline day preview
+         * + classic task list in the bottom pane.
+         */
+        const renderOverview = (tasks) => {
+            const date = currentCalendarDate;
+            const year = date.getFullYear();
+            const month = date.getMonth();
+            const monthName = date.toLocaleString('default', { month: 'long' });
+            const isWeekMode = currentState.overviewCalMode === 'week';
+            const isCollapsed = currentState.overviewCalCollapsed;
+            const eventsByDate = {};
+
+            // Determine visible date window (either current week or current month) + always include today for "Up Next"
+            const now = new Date();
+            const todayKey = formatLocalDateKey(now);
+            let windowStart, windowEnd;
+            if (isWeekMode) {
+                windowStart = new Date(date.getFullYear(), date.getMonth(), date.getDate() - date.getDay());
+                windowEnd = new Date(windowStart.getFullYear(), windowStart.getMonth(), windowStart.getDate() + 6);
+            } else {
+                windowStart = new Date(year, month, 1);
+                windowEnd = new Date(year, month + 1, 0);
+            }
+            const windowStartMs = windowStart.getTime();
+            const windowEndMs = windowEnd.getTime();
+            const todayMidnightMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+            // Collect calendar events from taskCache so they remain visible regardless of task filter (e.g. Inbox/Today)
+            const calendarEvents = [];
+            if (currentState.visibleSources.google_calendar) {
+                const hasSingleProj = currentState.projectId && currentState.projectId !== 'all';
+                const hasMultiProj = currentState.projectIds && currentState.projectIds.length > 0;
+                const selectedSet = hasMultiProj ? new Set(currentState.projectIds) : null;
+                const searchQ = currentState.search;
+
+                for (let i = 0; i < taskCache.length; i++) {
+                    const t = taskCache[i];
+                    if ((t.source !== 'google_calendar' && t.kind !== 'google_calendar') || t.hidden) continue;
+                    if (hasSingleProj && t.projectId !== currentState.projectId && t.calendarId !== currentState.projectId) continue;
+                    if (selectedSet && !selectedSet.has(t.projectId) && !selectedSet.has(t.calendarId)) continue;
+                    if (searchQ && !t.title.toLowerCase().includes(searchQ) && (!t.content || !t.content.toLowerCase().includes(searchQ))) continue;
+                    calendarEvents.push(t);
+                }
+            }
+
+            const todayEvents = [];
+            calendarEvents.forEach(t => {
+                const primaryDate = t.startDate || t.dueDate;
+                if (!primaryDate) return;
+
+                const startD = new Date(primaryDate);
+                startD.setHours(0, 0, 0, 0);
+
+                const end = t.dueDate || t.startDate;
+                const endD = new Date(end);
+                endD.setHours(0, 0, 0, 0);
+
+                if (t.isAllDay && endD > startD) {
+                    endD.setDate(endD.getDate() - 1);
+                }
+
+                const sMs = startD.getTime();
+                const eMs = endD.getTime();
+                if (sMs <= todayMidnightMs && eMs >= todayMidnightMs) {
+                    todayEvents.push(t);
+                }
+
+                if (eMs < windowStartMs || sMs > windowEndMs) return;
+                const clampedStart = sMs < windowStartMs ? new Date(windowStartMs) : startD;
+                const clampedEndMs = Math.min(eMs, windowEndMs);
+
+                let currentD = new Date(clampedStart);
+                let safety = 0;
+                while (currentD.getTime() <= clampedEndMs && safety < 32) {
+                    const dateKey = formatLocalDateKey(currentD);
+                    if (!eventsByDate[dateKey]) eventsByDate[dateKey] = [];
+                    eventsByDate[dateKey].push(t);
+                    currentD.setDate(currentD.getDate() + 1);
+                    safety++;
+                }
+            });
+
+            window.dayTasksCache = eventsByDate;
+
+            if (currentState.activeCalendarDay) {
+                window.showDayTasks(currentState.activeCalendarDay);
+                return;
+            }
+
+            // Build "Up Next Today" chip
+            let upNextHtml = '';
+            if (todayEvents.length > 0) {
+                const nowMs = now.getTime();
+                const timedToday = todayEvents
+                    .filter(e => !e.isAllDay && (e.startDate || e.dueDate) && String(e.startDate || e.dueDate).includes('T'))
+                    .sort((a, b) => new Date(a.startDate || a.dueDate) - new Date(b.startDate || b.dueDate));
+
+                let nextEv = timedToday.find(e => new Date(e.dueDate || e.startDate).getTime() >= nowMs);
+                if (!nextEv) nextEv = todayEvents[0];
+
+                const evColor = getOverviewEventColor(nextEv);
+                const timeRange = formatOverviewTimeRange(nextEv, true);
+                let statusBadge = 'All Day';
+                let isLive = false;
+                if (!nextEv.isAllDay && (nextEv.startDate || nextEv.dueDate)) {
+                    const st = new Date(nextEv.startDate || nextEv.dueDate);
+                    const en = new Date(nextEv.dueDate || nextEv.startDate);
+                    if (st.getTime() <= nowMs && en.getTime() >= nowMs) {
+                        isLive = true;
+                        statusBadge = 'Now';
+                    } else {
+                        const diffMin = Math.round((st.getTime() - nowMs) / 60000);
+                        if (diffMin > 0 && diffMin < 60) statusBadge = `in ${diffMin}m`;
+                        else if (diffMin >= 60 && diffMin < 360) {
+                            const h = Math.floor(diffMin / 60);
+                            const m = diffMin % 60;
+                            statusBadge = m > 0 ? `in ${h}h ${m}m` : `in ${h}h`;
+                        } else {
+                            statusBadge = 'Next';
+                        }
+                    }
+                }
+                const liveDot = isLive
+                    ? `<span class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse shrink-0"></span>`
+                    : `<span class="w-1.5 h-1.5 rounded-full shrink-0" style="background-color:${evColor}"></span>`;
+                const linkHtml = nextEv.htmlLink
+                    ? `<a href="${escapeHtml(nextEv.htmlLink)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="ml-0.5 text-blue-500 hover:text-blue-400 shrink-0" title="Open Event"><i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i></a>`
+                    : '';
+                const timeBadgeHtml = timeRange && timeRange !== 'All Day'
+                    ? `<span class="font-mono text-[10px] text-gray-500 dark:text-gray-400 shrink-0">${timeRange}</span>`
+                    : '';
+
+                upNextHtml = `
+                    <button type="button" onclick="window.selectOverviewDay('${todayKey}')" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800/90 hover:bg-gray-200 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 text-[11px] max-w-[360px] transition truncate" title="${escapeHtml((timeRange ? timeRange + ' ' : '') + nextEv.title)}">
+                        ${liveDot}
+                        <span class="font-bold ${isLive ? 'text-green-600 dark:text-green-400' : 'text-blue-600 dark:text-blue-400'} shrink-0">${statusBadge}</span>
+                        ${timeBadgeHtml ? `<span class="text-gray-400 shrink-0">·</span>${timeBadgeHtml}` : ''}
+                        <span class="text-gray-400 shrink-0">·</span>
+                        <span class="font-semibold text-gray-800 dark:text-gray-100 truncate">${escapeHtml(nextEv.title)}</span>
+                        ${linkHtml}
+                    </button>`;
+            }
+
+            // Build calendar grid (Month or Week)
+            let headerTitle = `${monthName} ${year}`;
+            let windowEventCount = 0;
+            let gridHtml = '';
+
+            if (isWeekMode) {
+                const endMonth = windowEnd.toLocaleString('default', { month: 'short' });
+                const startMonth = windowStart.toLocaleString('default', { month: 'short' });
+                headerTitle = startMonth === endMonth
+                    ? `${startMonth} ${windowStart.getDate()}–${windowEnd.getDate()}, ${windowEnd.getFullYear()}`
+                    : `${startMonth} ${windowStart.getDate()} – ${endMonth} ${windowEnd.getDate()}, ${windowEnd.getFullYear()}`;
+
+                const weekDayNames = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+                for (let i = 0; i < 7; i++) {
+                    const cellDate = new Date(windowStart.getFullYear(), windowStart.getMonth(), windowStart.getDate() + i);
+                    const dateKey = formatLocalDateKey(cellDate);
+                    const dayEvents = eventsByDate[dateKey] || [];
+                    windowEventCount += dayEvents.length;
+
+                    const isToday = dateKey === todayKey;
+                    const isSelected = currentState.overviewSelectedDay === dateKey;
+                    const todayStyle = isToday && !isSelected ? 'today' : '';
+                    const selectedStyle = isSelected ? 'selected-day' : '';
+
+                    const maxBars = 5;
+                    const eventBars = dayEvents.slice(0, maxBars).map(e => {
+                        const timeRange = formatOverviewTimeRange(e, true);
+                        const evColor = getOverviewEventColor(e);
+                        const doneStyles = e.status === 2 ? 'opacity-50 line-through grayscale' : '';
+                        const locStr = e.location ? ` • ${e.location}` : '';
+                        return `<div style="border-left: 3px solid ${evColor}; background-color: ${evColor}1a;" class="text-gray-800 dark:text-gray-100 text-[10px] leading-snug px-1.5 py-1 rounded w-full truncate pointer-events-none text-left ${doneStyles}" title="${escapeHtml((timeRange ? timeRange + ' ' : '') + e.title + locStr)}"><span class="font-mono font-bold text-[9px] text-gray-500 dark:text-gray-300 mr-1">${timeRange}</span><span class="font-medium">${escapeHtml(e.title)}</span></div>`;
+                    }).join('');
+
+                    const overflowHtml = dayEvents.length > maxBars
+                        ? `<div class="text-[9px] text-gray-400 font-bold leading-none px-1 pointer-events-none">+${dayEvents.length - maxBars} more</div>`
+                        : '';
+
+                    gridHtml += `<div class="overview-cal-day ${todayStyle} ${selectedStyle}" onclick="window.selectOverviewDay('${dateKey}')" data-date="${dateKey}">
+                        <div class="flex justify-between items-center pointer-events-none pb-1 mb-0.5 border-b border-gray-200/60 dark:border-gray-700/50">
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-[10px] font-bold tracking-wider ${isToday ? 'text-blue-500' : 'text-gray-400'}">${weekDayNames[i]}</span>
+                                <span class="flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold ${isToday ? 'bg-blue-500 text-white' : 'text-gray-700 dark:text-gray-200'}">${cellDate.getDate()}</span>
+                            </div>
+                            ${dayEvents.length > 0 ? `<span class="text-[9px] bg-gray-200/80 dark:bg-gray-700 text-gray-700 dark:text-gray-200 px-1.5 rounded-full font-mono font-bold">${dayEvents.length}</span>` : ''}
+                        </div>
+                        <div class="flex flex-col w-full pointer-events-none gap-1 overflow-y-auto">${eventBars}${overflowHtml}</div>
+                    </div>`;
+                }
+            } else {
+                const firstDay = new Date(year, month, 1).getDay();
+                const daysInMonth = new Date(year, month + 1, 0).getDate();
+                const prevMonthDays = new Date(year, month, 0).getDate();
+                const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
+                Object.keys(eventsByDate).forEach(k => {
+                    if (k.startsWith(monthPrefix)) windowEventCount += eventsByDate[k].length;
+                });
+
+                for (let i = 0; i < firstDay; i++) {
+                    const prevDayNum = prevMonthDays - firstDay + 1 + i;
+                    gridHtml += `<div class="overview-cal-day bg-gray-100/70 dark:bg-gray-800/40 pointer-events-none">
+                        <div class="flex justify-between items-center">
+                            <span class="flex items-center justify-center w-4 h-4 rounded-full text-[10px] font-semibold text-gray-400 dark:text-gray-500">${prevDayNum}</span>
+                        </div>
+                    </div>`;
+                }
+
+                for (let d = 1; d <= daysInMonth; d++) {
+                    const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                    const dayEvents = eventsByDate[dateKey] || [];
+                    const isToday = dateKey === todayKey;
+                    const isSelected = currentState.overviewSelectedDay === dateKey;
+                    const todayStyle = isToday && !isSelected ? 'today' : '';
+                    const selectedStyle = isSelected ? 'selected-day' : '';
+
+                    const maxBars = 2;
+                    const eventBars = dayEvents.slice(0, maxBars).map(e => {
+                        const timeStr = formatOverviewTimeRange(e, false);
+                        const evColor = getOverviewEventColor(e);
+                        const doneStyles = e.status === 2 ? 'opacity-50 line-through grayscale' : '';
+                        return `<div style="border-left: 2px solid ${evColor}; background-color: ${evColor}1a;" class="text-gray-800 dark:text-gray-100 text-[9px] leading-tight px-1 py-px rounded w-full truncate pointer-events-none text-left font-medium ${doneStyles}" title="${escapeHtml((timeStr ? timeStr + ' ' : '') + e.title)}">${timeStr ? `<span class="font-mono font-bold opacity-75 mr-1">${timeStr}</span>` : ''}${escapeHtml(e.title)}</div>`;
+                    }).join('');
+
+                    const overflowHtml = dayEvents.length > maxBars
+                        ? `<div class="text-[8px] text-gray-400 font-bold leading-none px-0.5 pointer-events-none">+${dayEvents.length - maxBars} more</div>`
+                        : '';
+
+                    gridHtml += `<div class="overview-cal-day ${todayStyle} ${selectedStyle}" onclick="window.selectOverviewDay('${dateKey}')" data-date="${dateKey}">
+                        <div class="flex justify-between items-center pointer-events-none">
+                            <div class="flex items-center gap-1">
+                                <span class="flex items-center justify-center w-4 h-4 rounded-full text-[10px] font-bold ${isToday ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 dark:text-gray-300'}">${d}</span>
+                                ${isToday ? `<span class="text-[8px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">Today</span>` : ''}
+                            </div>
+                            ${dayEvents.length > 0 ? `<span class="text-[8px] bg-gray-200/80 dark:bg-gray-700 text-gray-700 dark:text-gray-200 px-1 rounded font-mono font-bold">${dayEvents.length}</span>` : ''}
+                        </div>
+                        <div class="flex flex-col w-full pointer-events-none gap-0.5 overflow-hidden">${eventBars}${overflowHtml}</div>
+                    </div>`;
+                }
+
+                const trailingDays = (7 - ((firstDay + daysInMonth) % 7)) % 7;
+                for (let n = 1; n <= trailingDays; n++) {
+                    gridHtml += `<div class="overview-cal-day bg-gray-100/70 dark:bg-gray-800/40 pointer-events-none">
+                        <div class="flex justify-between items-center">
+                            <span class="flex items-center justify-center w-4 h-4 rounded-full text-[10px] font-semibold text-gray-400 dark:text-gray-500">${n}</span>
+                        </div>
+                    </div>`;
+                }
+            }
+
+            const splitPct = Math.min(65, Math.max(20, currentState.overviewSplitPct || 33.3333));
+            const paneStyle = isCollapsed ? '' : `style="height: ${splitPct}%"`;
+
+            // Prepare right-side Day Details panel (defaults to Today when no day is explicitly selected)
+            const detailKey = currentState.overviewSelectedDay || todayKey;
+            const detailDateObj = new Date(detailKey + 'T00:00:00');
+            const detailLabel = detailKey === todayKey
+                ? `Today · ${detailDateObj.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+                : detailDateObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+            const detailEvents = eventsByDate[detailKey] || [];
+            const isFiltering = currentState.overviewFilterByDay;
+
+            const detailItemsHtml = detailEvents.length > 0
+                ? detailEvents.map(ev => {
+                    const evColor = getOverviewEventColor(ev);
+                    const tStr = formatOverviewTimeRange(ev, true);
+                    const doneStyles = ev.status === 2 ? 'opacity-50 line-through grayscale' : '';
+                    const locHtml = ev.location
+                        ? `<div class="text-[10px] text-gray-500 dark:text-gray-400 truncate mt-0.5"><i class="fa-solid fa-location-dot text-[9px] mr-1 opacity-70"></i>${escapeHtml(ev.location)}</div>`
+                        : '';
+                    return `<div onclick="window.openSidePane('${escapeJsArg(ev.id)}')" style="border-left: 3px solid ${evColor}; background-color: ${evColor}16;" class="cursor-pointer hover:opacity-90 px-2 py-1.5 rounded-lg text-xs transition ${doneStyles}">
+                        <div class="flex items-center justify-between gap-1.5">
+                            <span class="font-semibold text-gray-800 dark:text-gray-100 truncate">${escapeHtml(ev.title)}</span>
+                            ${tStr ? `<span class="font-mono font-bold text-[10px] text-gray-600 dark:text-gray-300 shrink-0">${tStr}</span>` : ''}
+                        </div>
+                        ${locHtml}
+                    </div>`;
+                }).join('')
+                : `<div class="flex-1 flex flex-col items-center justify-center text-center text-gray-400 py-4">
+                    <i class="fa-regular fa-calendar text-lg mb-1 opacity-40"></i>
+                    <span class="text-[11px]">No events</span>
+                </div>`;
+
+            els.content.innerHTML = `
+                <div class="overview-container">
+                    <div id="overview-calendar-pane" class="overview-calendar-pane ${isCollapsed ? 'collapsed' : ''} bg-[var(--card)] border border-gray-200 dark:border-gray-700/80 rounded-2xl p-2.5 sm:p-3 shadow-sm" ${paneStyle}>
+                        <div class="flex justify-between items-center gap-2 ${isCollapsed ? '' : 'mb-1.5'} shrink-0">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <i class="fa-regular fa-calendar text-red-500 text-xs sm:text-sm shrink-0"></i>
+                                <h2 class="text-sm sm:text-base font-extrabold text-gray-900 dark:text-white tracking-tight truncate">${headerTitle}</h2>
+                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 shrink-0">${windowEventCount} events</span>
+                                ${upNextHtml}
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <div class="inline-flex rounded-lg bg-gray-200/80 dark:bg-gray-800 p-0.5 mr-1">
+                                    <button onclick="window.setOverviewCalMode('month')" class="px-2 py-0.5 rounded-md text-[10px] font-bold transition ${!isWeekMode ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'}">Month</button>
+                                    <button onclick="window.setOverviewCalMode('week')" class="px-2 py-0.5 rounded-md text-[10px] font-bold transition ${isWeekMode ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'}">Week</button>
+                                </div>
+                                <button onclick="window.jumpToToday()" class="px-2 py-1 bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-200 rounded hover:bg-gray-300 dark:hover:bg-gray-700 text-[10px] font-bold transition">Today</button>
+                                <button onclick="window.shiftOverviewCalendar(-1)" class="w-6 h-6 flex items-center justify-center bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded hover:bg-gray-300 dark:hover:bg-gray-700 text-xs transition" title="Previous"><i class="fa-solid fa-chevron-left"></i></button>
+                                <button onclick="window.shiftOverviewCalendar(1)" class="w-6 h-6 flex items-center justify-center bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded hover:bg-gray-300 dark:hover:bg-gray-700 text-xs transition" title="Next"><i class="fa-solid fa-chevron-right"></i></button>
+                                <button type="button" onclick="window.toggleOverviewCalCollapse()" class="ml-1 px-2 py-1 rounded bg-gray-200/80 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:text-blue-500 text-[10px] font-bold transition flex items-center gap-1" title="${isCollapsed ? 'Expand Calendar' : 'Collapse Calendar'}">
+                                    <i class="fa-solid ${isCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'}"></i>
+                                    <span class="hidden md:inline">${isCollapsed ? 'Show' : 'Hide'}</span>
+                                </button>
+                            </div>
+                        </div>
+                        ${isCollapsed ? '' : `
+                        <div class="overview-top-body">
+                            <div class="overview-cal-main">
+                                ${isWeekMode ? '' : `<div class="grid grid-cols-7 gap-1 mb-1 text-center text-[10px] font-bold text-gray-400 uppercase shrink-0"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div>`}
+                                <div class="${isWeekMode ? 'overview-week-grid' : 'overview-calendar-grid'} custom-scrollbar">
+                                    ${gridHtml}
+                                </div>
+                            </div>
+                            <div class="overview-day-panel">
+                                <div class="flex items-center justify-between gap-1 pb-1.5 mb-1.5 border-b border-gray-200/70 dark:border-gray-700/60 shrink-0">
+                                    <div class="flex items-center gap-1.5 min-w-0">
+                                        <span class="text-[11px] font-extrabold text-gray-800 dark:text-gray-100 truncate">${detailLabel}</span>
+                                        <span class="text-[9px] font-bold px-1.5 py-px rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0">${detailEvents.length}</span>
+                                    </div>
+                                    <div class="flex items-center gap-1 shrink-0">
+                                        <button onclick="window.toggleOverviewDayFilter()" class="w-6 h-6 flex items-center justify-center rounded-md text-[10px] transition ${isFiltering ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'}" title="${isFiltering ? 'Clear Task Filter' : 'Filter Bottom Task List to This Day'}">
+                                            <i class="fa-solid fa-filter"></i>
+                                        </button>
+                                        <button onclick="window.showDayTasks('${detailKey}')" class="w-6 h-6 flex items-center justify-center rounded-md text-[10px] text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-blue-500 transition" title="Open Full Hourly Plan">
+                                            <i class="fa-regular fa-clock"></i>
+                                        </button>
+                                        ${currentState.overviewSelectedDay ? `<button onclick="window.clearOverviewSelectedDay()" class="w-6 h-6 flex items-center justify-center rounded-md text-[10px] text-gray-400 hover:text-red-500 hover:bg-gray-200 dark:hover:bg-gray-700 transition" title="Reset to Today"><i class="fa-solid fa-xmark"></i></button>` : ''}
+                                    </div>
+                                </div>
+                                <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-1.5 pr-0.5">
+                                    ${detailItemsHtml}
+                                </div>
+                            </div>
+                        </div>`}
+                    </div>
+                    <div id="overview-split-handle" class="overview-split-handle group" title="${isCollapsed ? 'Calendar collapsed' : 'Drag to resize'}">
+                        <div class="w-12 h-1 rounded-full bg-gray-300 dark:bg-gray-700 group-hover:bg-blue-500 transition-colors"></div>
+                    </div>
+                    <div id="overview-list-pane" class="overview-list-pane custom-scrollbar pr-1 pb-20 lg:pb-2">
+                        <div id="overview-classic-host"></div>
+                    </div>
+                </div>
+            `;
+
+            let listTasks = tasks.filter(t => t.source !== 'google_calendar' && t.kind !== 'google_calendar');
+            if (isFiltering) {
+                listTasks = listTasks.filter(t => {
+                    const eff = t._depth > 0 ? t._parentDueDate : t.dueDate;
+                    if (!eff) return false;
+                    return formatLocalDateKey(new Date(eff)) === detailKey;
+                });
+            }
+
+            const classicHost = document.getElementById('overview-classic-host');
+            renderClassic(listTasks, classicHost);
+
+            // Drag-to-resize split handle
+            const splitHandle = document.getElementById('overview-split-handle');
+            const calPane = document.getElementById('overview-calendar-pane');
+            const containerEl = els.content.querySelector('.overview-container');
+            if (splitHandle && calPane && containerEl) {
+                splitHandle.addEventListener('pointerdown', (e) => {
+                    if (e.target.closest('button') || currentState.overviewCalCollapsed) return;
+                    e.preventDefault();
+                    calPane.style.transition = 'none';
+                    const rect = containerEl.getBoundingClientRect();
+                    const onMove = (ev) => {
+                        const pct = Math.min(65, Math.max(20, ((ev.clientY - rect.top) / rect.height) * 100));
+                        currentState.overviewSplitPct = pct;
+                        calPane.style.height = `${pct}%`;
+                    };
+                    const onUp = () => {
+                        calPane.style.transition = '';
+                        localStorage.setItem('tasktrackr_overview_split_pct', String(currentState.overviewSplitPct));
+                        window.removeEventListener('pointermove', onMove);
+                        window.removeEventListener('pointerup', onUp);
+                    };
+                    window.addEventListener('pointermove', onMove);
+                    window.addEventListener('pointerup', onUp);
+                });
+            }
+
+            const calGrid = els.content.querySelector('.overview-calendar-grid, .overview-week-grid');
+            if (calGrid) {
+                let lastDragEl = null;
+                calGrid.addEventListener('dragover', (e) => {
+                    const dayEl = e.target.closest('.overview-cal-day[data-date]');
+                    if (!dayEl) return;
+                    e.preventDefault();
+                    if (lastDragEl && lastDragEl !== dayEl) lastDragEl.classList.remove('drag-over');
+                    dayEl.classList.add('drag-over');
+                    lastDragEl = dayEl;
+                });
+                calGrid.addEventListener('dragleave', (e) => {
+                    const dayEl = e.target.closest('.overview-cal-day[data-date]');
+                    if (dayEl && !dayEl.contains(e.relatedTarget)) {
+                        dayEl.classList.remove('drag-over');
+                        if (lastDragEl === dayEl) lastDragEl = null;
+                    }
+                });
+                calGrid.addEventListener('drop', (e) => {
+                    const dayEl = e.target.closest('.overview-cal-day[data-date]');
+                    if (!dayEl) return;
+                    e.preventDefault();
+                    dayEl.classList.remove('drag-over');
+                    lastDragEl = null;
+                    const draggedId = e.dataTransfer?.getData('text/plain');
+                    if (selectedTasks.size === 0 && draggedId) {
+                        selectedTasks.add(draggedId);
+                    }
+                    window.bulkAction('specific', dayEl.dataset.date);
+                });
+            }
         };
         
         const renderEisenhower = (tasks) => { 

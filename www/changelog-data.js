@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.3.0-alpha",
+    date: "2026-12-11",
+    changes: [
+        "In TaskTrackr (Overview Split View): Added a new Overview tab (placed first visually while keeping List/classic as the default landing view) featuring a top synced Google Calendar events pane and a bottom classic task list powered by parameterized renderClassic(tasks, targetEl).",
+        "In TaskTrackr (Overview Calendar, Day Details & Performance): Added a Month/Week toggle (setOverviewCalMode), a draggable split handle (#overview-split-handle with persisted height) and header Hide/Show calendar collapse toggle (toggleOverviewCalCollapse), a right-side Day Details panel (.overview-day-panel defaulting to Today with event times, locations, task-list day filter, and Hourly Plan shortcut), an Up Next Today live countdown chip displaying full event time ranges and external links, Google Calendar color-coding via projectMap/sanitizeColor, clearer Today highlighting with muted previous/next month cells and standard weekend styling, and window-clamped event bucketing with delegated drag-and-drop listeners."
+    ]
+},
+    {
     version: "v18.2.0-alpha",
     date: "2026-12-11",
     changes: [
