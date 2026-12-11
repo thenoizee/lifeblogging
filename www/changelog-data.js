@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.4.0-alpha",
+    date: "2026-12-11",
+    changes: [
+        "In MoneyManagr (Unified Fund + Position Flow & Pot Auto-Sync): Moved Asset Class (#fund-class, inferFundAssetClass(), onFundTypeChanged()) onto Platform Funds and made Asset Class read-only (From Fund) on non-cash Holdings (setHoldingClassUI()); added optional Current Position fields (#fund-pos-value, #fund-pos-cost, #fund-pos-units, #fund-pos-target) directly inside #fund-modal so saveFund() automatically creates/updates the linked Holding in moneyHoldings and rolls up the parent Pot's value via autoSyncPotFromHoldings(); removed the redundant -> Holding button from renderFunds(), filtered #holding-pot-filter to only pots with holdings, routed fund-linked Holding edits and + Add Fund / Position to openFundModal(), simplified the Planner top action bar with a 3-step empty state, and locked #goal-saved as read-only (From Pot) when linked to a Pot (syncGoalPotLock()).",
+        "In MoneyManagr (Frequency Auto-Calc, Week-to-Month Toggle & Cash in Funds): Added Deposit Amount (#fund-pay-amount), extended Frequency options, and auto-calculated Monthly Equiv (syncFundMonthlyEquiv() via getFreqMeta()) to #fund-modal with dynamic per-period labels across #fund-modal and #allocation-modal; added a Week -> Month conversion setting (#settings-week-month-mode in Settings and quick-toggle pills #alloc-week-mode-btn, #fund-week-mode-btn, #tr-week-mode-btn) supporting Calendar (52/12) vs 28-Day (4x7d) math; and added an Include Cash toggle (#funds-include-cash-pots) in Platform Fund Breakdowns (renderFunds()) to show or hide Cash Holdings and cash-class funds.",
+        "In MoneyManagr & PWA (Internal Transfer Rules, Salary Flow Map & Manifest): Added a dedicated Internal / Self-Transfer Rules system (moneyPlannerTransfers, #transfer-rule-modal, renderPlannerTransfers(), saveTransferRule(), deleteTransferRule(), JSON backup/restore) with From/To Pot routing, frequency auto-calc, and a Count toward 50/30/20 Rule? selector (#tr-counts-as), plus a Credit Card / Bills preset and #alloc-is-internal-transfer flag reconciled via getAllocOutflow(); added a live Salary Flow & Money Allocation map (#psec-flow, renderSalaryFlowMap()) visualizing monthly inflow -> Account Pots -> Transfers & Funds; and set explicit enctype on share_target in www/manifest.json."
+    ]
+},
+    {
     version: "v18.3.0-alpha",
     date: "2026-12-11",
     changes: [
