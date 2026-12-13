@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.5.0-alpha",
+    date: "2026-12-13",
+    changes: [
+        "In FoodTrackr (Full Data Audit & Cross-App Consistency): Fixed HydrationTrackr ISO-string eatenAt entries being excluded by FoodTrackr's 3-month Timestamp query by adding toSafeDate()/toSafeMillis(), normalizing eatenAt on snapshot, and adding a parallel string-range listener (waterStringUnsub) deduplicated in mergeAndRenderFood(); fixed Dashboard's window.quickLogWater writing to foodLogs instead of foodLog with Timestamp.now(); fixed #save-favorite-btn storing scaled macros without baseNutrients/quantity, Quick Star missing baseNutrients, selectFoodItem() and openProductModalFromLog() using un-suffixed detailed nutrient keys instead of _100g keys, #log-food-btn leaving the button disabled on validation failure and skipping leftover cleanup on new logs, handleEditLogItem() dropping servingUnits/stores/originalName, confirm-create-meal-btn passing undefined nutrient fields to Firestore, and zero-goal division in renderDashboardSummaryAndChart(); and added leftovers and sourdoughLogs to KNOWN_APPS.foodtrackr.paths in Account Backup.",
+        "In FoodTrackr (Meal Scaling, Partial Leftovers, Detailed Goals & Trends): Added portion scaling (0.5x, 1x, 1.5x, 2x, or custom #quick-log-meal-scale with live #quick-log-meal-summary) to #quick-log-meal-modal; added partial leftover retention (#leftover-partial-banner / #leftover-keep-remainder) so logging part of a leftover proportionally updates the remainder in users/{uid}/leftovers; extended userGoals and #goals-modal with daily targets for Fiber, Sugar, Sodium, Sat. Fat, and Salt with Goal/Over badges and progress bars in renderDashboardNutrients(); added a 7-day and 30-day Rolling Nutrition Trends card (renderRollingTrends()) inside Detailed Macros; added 1-tap Log 1 Serving buttons to RecipeManagr cards in renderRecipesQuickList(); added Repeat Prev Day (#repeat-yesterday-btn) to batch-copy the previous day's food items; and added persisted HydrationTrackr visibility toggles (#toggle-hydration-btn and #history-toggle-hydration-btn via foodTrackr_hideHydrationLogs)."
+    ]
+},
+    {
     version: "v18.4.0-alpha",
     date: "2026-12-11",
     changes: [
