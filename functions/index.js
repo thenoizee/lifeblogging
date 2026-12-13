@@ -477,22 +477,27 @@ exports.healthRemindersCron = onSchedule({
     const db = admin.firestore();
     const messaging = admin.messaging();
     
-    // Get current time in London
+    // Get current date/time in London
     const now = new Date();
-    const londonTime = new Intl.DateTimeFormat('en-GB', { 
+    const londonParts = new Intl.DateTimeFormat('en-GB', { 
         timeZone: 'Europe/London',
-        hour: '2-digit', minute: '2-digit', weekday: 'long', hour12: false
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', weekday: 'long', hourCycle: 'h23'
     }).formatToParts(now);
 
-    const currentHour = londonTime.find(p => p.type === 'hour').value;
-    const currentMinute = londonTime.find(p => p.type === 'minute').value;
-    const currentDay = londonTime.find(p => p.type === 'weekday').value;
+    const getPart = (type) => londonParts.find(p => p.type === type).value;
+    const currentHour = getPart('hour');
+    const currentMinute = getPart('minute');
+    const currentDay = getPart('weekday');
+    const londonDateStr = `${getPart('year')}-${getPart('month')}-${getPart('day')}`;
+    const nowTotalMins = parseInt(currentHour, 10) * 60 + parseInt(currentMinute, 10);
 
     try {
-        const usersSnapshot = await db.collection('users').get();
+        // listDocuments() includes phantom user docs that only have subcollections
+        const userRefs = await db.collection('users').listDocuments();
 
-        for (const userDoc of usersSnapshot.docs) {
-            const userId = userDoc.id;
+        for (const userRef of userRefs) {
+            const userId = userRef.id;
             
             // 1. Get user's FCM Device Token
             const notifSnapshot = await db.collection(`users/${userId}/settings`).doc('notifications').get();
@@ -511,16 +516,19 @@ exports.healthRemindersCron = onSchedule({
                 if (!med.schedule || !med.schedule.days || !med.schedule.times) continue;
 
                 if (med.schedule.days.includes(currentDay)) {
-                    const times = med.schedule.times.split(',').map(t => t.trim());
+                    const times = med.schedule.times.split(',').map(t => t.trim()).filter(Boolean);
                     
                     for (const time of times) {
-                        // Check if current time is within 15 mins of scheduled time
-                        const [schedHour, schedMin] = time.split(':');
-                        const schedDate = new Date();
-                        schedDate.setHours(parseInt(schedHour), parseInt(schedMin), 0, 0);
-                        const diffMins = (now - schedDate) / (1000 * 60);
+                        const [schedHourStr, schedMinStr] = time.split(':');
+                        const schedHour = parseInt(schedHourStr, 10);
+                        const schedMin = parseInt(schedMinStr, 10);
+                        if (Number.isNaN(schedHour) || Number.isNaN(schedMin)) continue;
 
-                        // If it's precisely due in this 15 minute window
+                        const schedTotalMins = schedHour * 60 + schedMin;
+                        let diffMins = nowTotalMins - schedTotalMins;
+                        if (diffMins < 0) diffMins += 1440;
+
+                        // If it's due in this 15 minute window (in Europe/London time)
                         if (diffMins >= 0 && diffMins < 15) {
                             pushPayloads.push({
                                 notification: {
@@ -535,9 +543,8 @@ exports.healthRemindersCron = onSchedule({
             }
 
             // --- B. CHECK CONTACT LENSES (Trigger at 20:00 / 8 PM) ---
-            if (currentHour === "20" && parseInt(currentMinute) < 15) {
-                const todayStr = now.toISOString().split('T')[0];
-                const startOfDay = new Date(`${todayStr}T00:00:00Z`);
+            if (currentHour === "20" && parseInt(currentMinute, 10) < 15) {
+                const startOfDay = new Date(`${londonDateStr}T00:00:00Z`);
                 
                 const lensSnapshot = await db.collection(`users/${userId}/lenses_logs`)
                     .where('date', '>=', startOfDay)
@@ -568,7 +575,22 @@ exports.healthRemindersCron = onSchedule({
                 for (const payload of pushPayloads) {
                     const message = { ...payload, tokens: deviceTokens };
                     try {
-                        await messaging.sendMulticast(message);
+                        const resp = await messaging.sendEachForMulticast(message);
+                        if (resp.failureCount > 0) {
+                            console.warn(`Push failure for ${userId}:`, resp.responses.filter(r => !r.success).map(r => r.error?.message));
+                        }
+                        await db.collection(`users/${userId}/notifications`).add({
+                            title: payload.notification.title,
+                            body: payload.notification.body,
+                            appName: payload.data.appName || 'HealthManagr',
+                            time: admin.firestore.FieldValue.serverTimestamp(),
+                            read: false,
+                            actionUrl: payload.data.url || '/healthmanagr/',
+                            actionEvent: null,
+                            actionText: 'Open',
+                            priority: false,
+                            color: 'pink'
+                        });
                     } catch (err) {
                         console.error(`Error sending push to ${userId}:`, err);
                     }
@@ -578,6 +600,52 @@ exports.healthRemindersCron = onSchedule({
     } catch (error) {
         console.error("Error in healthRemindersCron:", error);
     }
+});
+
+exports.sendTestNotification = onCall(async (request) => {
+    if (!request.auth) {
+        throw new HttpsError("unauthenticated", "Must be logged in.");
+    }
+
+    const userId = request.auth.uid;
+    const db = admin.firestore();
+    const messaging = admin.messaging();
+
+    const notifSnapshot = await db.collection(`users/${userId}/settings`).doc('notifications').get();
+    if (!notifSnapshot.exists || !notifSnapshot.data().fcmToken) {
+        throw new HttpsError("failed-precondition", "No FCM token registered. Click 'Enable Notifications' first.");
+    }
+
+    const token = notifSnapshot.data().fcmToken;
+    const payload = {
+        notification: {
+            title: 'Test Notification',
+            body: 'Your push & in-app notification system is working!',
+        },
+        data: { appName: 'Lifeblogging Hub', url: '/account/' },
+        tokens: [token]
+    };
+
+    const resp = await messaging.sendEachForMulticast(payload);
+    if (resp.failureCount > 0) {
+        const errMsg = resp.responses.find(r => !r.success)?.error?.message || 'Unknown FCM error';
+        throw new HttpsError("internal", `FCM send failed: ${errMsg}`);
+    }
+
+    await db.collection(`users/${userId}/notifications`).add({
+        title: payload.notification.title,
+        body: payload.notification.body,
+        appName: 'Lifeblogging Hub',
+        time: admin.firestore.FieldValue.serverTimestamp(),
+        read: false,
+        actionUrl: '/account/',
+        actionEvent: null,
+        actionText: 'Open',
+        priority: false,
+        color: 'indigo'
+    });
+
+    return { success: true };
 });
 
 // ==========================================

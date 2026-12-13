@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.6.1-alpha",
+    date: "2026-12-13",
+    changes: [
+        "In Push Notifications & Account (Cloud Functions Cron Fix & Test Notification Tool): Fixed healthRemindersCron in functions/index.js failing silently due to firebase-admin v12 removing messaging.sendMulticast() (switched to messaging.sendEachForMulticast() with per-token failure logging), db.collection('users').get() skipping phantom user documents that only contain subcollections (switched to db.collection('users').listDocuments()), and UTC vs. Europe/London timezone drift on medication schedule and contact lens date checks; added Firestore users/{uid}/notifications persistence so cron reminders also appear in the in-app notification bell; and added the sendTestNotification callable Cloud Function alongside a Send Test Notification button (#test-notif-btn) with a 3-second countdown in www/account/index.html for on-demand background OS push testing."
+    ]
+},
+    {
     version: "v18.6.0-alpha",
     date: "2026-12-13",
     changes: [
