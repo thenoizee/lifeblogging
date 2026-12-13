@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.6.0-alpha",
+    date: "2026-12-13",
+    changes: [
+        "In RecipeManagr (Tools Tab, Roast Calculator & Kitchen Converters): Added a new Tools tab (#tools-tab-panel, initKitchenTools() in www/recipemanagr/kitchen-tools.js) to AppNavigation; built a Roast Calculator audited against BBC Food's roast calculator across 9 categories (Beef, Lamb, Pork, Chicken, Duck, Turkey, Goose, Venison, and Plant-Based) with 20+ cuts, rareness/doneness levels with carryover pull-from-oven and final target core temperatures, kg/lbs weight switching, Fan/Conventional/Fahrenheit/Gas Mark oven modes (including Turkey/Goose 190°C -> 180°C Fan overrides and >=4kg +20m scaling), pan-searing and end-browning phases (Beef Fillet, Lamb Rack, Pork Belly), stuffing and straight-from-fridge adjustments, built-in phase countdown timers with audio alerts, and a reverse Dinner Timeline Planner; and added a Unit & Size Converter (weight, volume/cups, length/pan sizes, oven temperatures, and 16-ingredient weight-to-volume density conversions), a Baking Pan & Tin Resizer with live multi-line ingredient scaling, and a Temps, Egg/Butter Sizes & Substitutions reference sheet (with output.css rebuilt)."
+    ]
+},
+    {
     version: "v18.5.0-alpha",
     date: "2026-12-13",
     changes: [
