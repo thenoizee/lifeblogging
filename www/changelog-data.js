@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.7.0-alpha",
+    date: "2026-12-14",
+    changes: [
+        "In MoneyManagr (Active Platform Funds Filter & Auto-Sum Pot Sync): Updated renderFunds() in www/moneymanagr/index.html to filter Platform Fund Breakdowns to active monthly funds (monthly > 0) by default with a Show 0/mo toggle (#funds-show-zero-monthly); added an Auto-sum monthly from Funds toggle (#alloc-auto-sum-funds, onAllocAutoSumToggle()) on Account Pots so linked fund DCAs automatically roll up into the parent pot's monthly amount on saveFund() and deleteFund() via autoSyncPotMonthlyFromFunds(), plus a one-click Sync Pot button (syncPotMonthlyFromFunds()) when out of sync.",
+        "In MoneyManagr (Total Outgoings Reconciliation, Income Toggle, Rule Math Audit, Current vs. Proposed Diff & Tax Allowance Pace): Added an Expected Total Outgoings / Mo input (#rule-total-outgoings) and synced Total Outgoings Box inside renderSalaryFlowMap() (updateTotalOutgoingsFromFlow()) to verify calculated sub-payments against stated monthly outgoings (and removed the duplicate renderSalaryFlowMap definition); added an Include in allocation checkbox (#rule-include-other-income, plannerConfig.includeOtherIncome) to optionally include or exclude Other Regular Income across all rule targets, KPIs, and Sankey totals via getPlannerIncomeTotals(); fixed 0% rule target fallbacks (?? instead of ||) in render503020Advisor() and renderPlannerKpis() with live rule bar updates from recalcIncomeRule(); added a Current vs. Proposed Monthly Allocation diff panel (#btn-toggle-proposed-alloc, #alloc-proposed-panel, applyProposedAllocations()) in Section 2 and editable Proposed % inputs with a 100% sum check in #allocation-rebalance-list; and added an Annual Tax-Year Allowance Pace bar (renderTaxAllowanceBar() in #alloc-tax-allowance-bar) tracking monthly x 12 against LISA (£4,000), ISA (£20,000), and SIPP (£60,000) limits.",
+        "In MoneyManagr (Payday Execution Checklist & Salary Flow Sankey Diagram): Added a Monthly Execution / Payday Checklist (#monthly-payday-checklist, renderPaydayChecklist(), togglePaydayCheck(), resetPaydayChecklist()) grouped by payment day with DD/Manual badges and per-month Firestore persistence (plannerConfig.paydayChecks); and added an interactive, dependency-free SVG Sankey diagram (renderSalarySankey() in #salary-sankey-wrap with a Sankey + Cards / Sankey Only / Cards Only selector #salary-flow-view-mode) routing Income -> Total Pool -> Categories -> Account Pots -> Funds & Spending with click-to-edit nodes and counted expenses transfers included."
+    ]
+},
+    {
     version: "v18.6.1-alpha",
     date: "2026-12-13",
     changes: [
