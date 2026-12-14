@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.7.1-alpha",
+    date: "2026-12-14",
+    changes: [
+        "In TaskTrackr (Preferred Startup View): Added a persistent Preferred View setting (setPreferredView(), updateDefaultViewUI()) saved locally (tasktrackr_preferred_view / tasktrackr_settings_cache) and synced to Firestore (users/{uid}/settings/tasktrackr.preferredView) via saveSettingsToFirebase() and applySettingsToState(); TaskTrackr now boots directly into the user's preferred view (preserving explicit URL hash views) with a Preferences selector (#setting-preferred-view) in Settings (#connections-modal) and a quick Set as Default View toggle (#default-view-menu-btn) in the toolbar Tools menu (#tools-dropdown)."
+    ]
+},
+    {
     version: "v18.7.0-alpha",
     date: "2026-12-14",
     changes: [

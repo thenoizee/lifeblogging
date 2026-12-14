@@ -448,6 +448,9 @@ body {
             <button onclick="window.toggleLayoutSpread(); this.parentElement.classList.add('hidden')" class="w-full text-left px-3 py-2 text-xs font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl flex items-center gap-3 transition-colors">
                 <i id="layout-icon-menu" class="fa-solid fa-arrows-left-right text-purple-500 w-4 text-center"></i> Toggle Layout
             </button>
+            <button id="default-view-menu-btn" onclick="window.setPreferredView(currentState.view); this.parentElement.classList.add('hidden')" class="w-full text-left px-3 py-2 text-xs font-bold text-gray-700 dark:text-gray-300 hover:bg-blue-50 dark:hover:bg-blue-900/20 hover:text-blue-600 dark:hover:text-blue-400 rounded-xl flex items-center gap-3 transition-colors">
+                <i id="default-view-icon-menu" class="fa-regular fa-star text-amber-500 w-4 text-center"></i> <span id="default-view-label-menu">Set as Default View</span>
+            </button>
         </div>
     </div>
 </div>
@@ -918,6 +921,28 @@ body {
                              </div>
                          </div>
 
+                         <div>
+                             <h4 class="text-[10px] font-bold text-gray-500 uppercase mb-2 tracking-wider">Preferences</h4>
+                             <div class="flex items-center justify-between p-3 bg-gray-800 rounded-lg border border-gray-700 gap-3">
+                                 <div class="flex items-center gap-3">
+                                     <i class="fa-solid fa-star text-amber-400 text-lg"></i>
+                                     <div class="flex flex-col">
+                                         <span class="font-bold text-gray-300 text-sm">Preferred View</span>
+                                         <span class="text-[10px] text-gray-500">Default tab on startup</span>
+                                     </div>
+                                 </div>
+                                 <select id="setting-preferred-view" onchange="window.setPreferredView(this.value)" class="bg-gray-900 border border-gray-600 text-gray-200 text-xs font-bold rounded-lg px-2.5 py-1.5 outline-none focus:border-blue-500 cursor-pointer">
+                                     <option value="overview">Overview</option>
+                                     <option value="classic">List</option>
+                                     <option value="agenda">Agenda</option>
+                                     <option value="eisenhower">Matrix</option>
+                                     <option value="kanban">Board</option>
+                                     <option value="calendar">Calendar</option>
+                                     <option value="timeline">Timeline</option>
+                                 </select>
+                             </div>
+                         </div>
+
                      </div>
                  
                  <div class="space-y-4 flex flex-col">
@@ -1049,18 +1074,44 @@ import {
 
         // --- NEW: Advanced View & Filter Hash Routing ---
         const validTabs = ['classic', 'overview', 'agenda', 'eisenhower', 'kanban', 'calendar', 'timeline'];
+        const viewLabels = {
+            overview: 'Overview',
+            classic: 'List',
+            agenda: 'Agenda',
+            eisenhower: 'Matrix',
+            kanban: 'Board',
+            calendar: 'Calendar',
+            timeline: 'Timeline'
+        };
+        let savedPreferredView = null;
+        try {
+            savedPreferredView = localStorage.getItem('tasktrackr_preferred_view');
+            if (!savedPreferredView) {
+                const cached = JSON.parse(localStorage.getItem('tasktrackr_settings_cache') || '{}');
+                if (cached && cached.preferredView) savedPreferredView = cached.preferredView;
+            }
+        } catch(e) {}
+        const defaultView = validTabs.includes(savedPreferredView) ? savedPreferredView : 'classic';
         let initialHash = window.location.hash ? window.location.hash.substring(1) : '';
-        let startingTab = 'classic';
-        let startingFilter = 'inbox';
+        let startingTab = defaultView;
+        let startingFilter = ['calendar', 'timeline', 'eisenhower', 'kanban', 'agenda'].includes(defaultView) ? 'all' : 'inbox';
+        let hasExplicitHashView = false;
 
         if (initialHash) {
             const parts = initialHash.split('/');
             if (parts.length === 2) {
-                startingTab = validTabs.includes(parts[0]) ? parts[0] : 'classic';
+                if (validTabs.includes(parts[0])) {
+                    startingTab = parts[0];
+                    hasExplicitHashView = true;
+                }
                 startingFilter = parts[1];
             } else if (parts.length === 1) {
-                if (validTabs.includes(parts[0])) startingTab = parts[0];
-                else startingFilter = parts[0];
+                if (validTabs.includes(parts[0])) {
+                    startingTab = parts[0];
+                    hasExplicitHashView = true;
+                } else {
+                    startingFilter = parts[0];
+                }
             }
         }
 
@@ -1178,7 +1229,9 @@ window.addEventListener('WidgetAction', (e) => {
                 projectIds: currentState.projectIds,
                 tags: currentState.tags,
                 sortMode: currentState.sortMode,
-                priority: currentState.priority
+                priority: currentState.priority,
+                preferredView: currentState.preferredView,
+                view: currentState.view
             });
             if (s.visibleSources) currentState.visibleSources = s.visibleSources;
             if (s.projectIds) currentState.projectIds = s.projectIds;
@@ -1189,12 +1242,32 @@ window.addEventListener('WidgetAction', (e) => {
             }
             if (s.sortMode) currentState.sortMode = s.sortMode;
             if (s.priority) currentState.priority = s.priority;
+            if (s.preferredView && validTabs.includes(s.preferredView)) {
+                currentState.preferredView = s.preferredView;
+                try { localStorage.setItem('tasktrackr_preferred_view', s.preferredView); } catch(e) {}
+                if (!hasExplicitHashView && !window._hasUserSwitchedView && currentState.view !== s.preferredView) {
+                    currentState.view = s.preferredView;
+                    if (['calendar', 'timeline', 'eisenhower', 'kanban', 'agenda'].includes(s.preferredView) && currentState.filter === 'inbox') {
+                        currentState.filter = 'all';
+                    } else if (s.preferredView === 'classic' && currentState.filter === 'all') {
+                        currentState.filter = 'inbox';
+                    }
+                    if (typeof nav !== 'undefined' && nav.setActiveTab) {
+                        try { nav.setActiveTab(s.preferredView); } catch(e) {}
+                    }
+                    const qa = document.getElementById('quick-add-container');
+                    if (qa) qa.classList.toggle('hidden', ['eisenhower', 'calendar', 'agenda', 'timeline'].includes(s.preferredView));
+                }
+            }
+            if (window.updateDefaultViewUI) window.updateDefaultViewUI();
             const after = JSON.stringify({
                 visibleSources: currentState.visibleSources,
                 projectIds: currentState.projectIds,
                 tags: currentState.tags,
                 sortMode: currentState.sortMode,
-                priority: currentState.priority
+                priority: currentState.priority,
+                preferredView: currentState.preferredView,
+                view: currentState.view
             });
             return before !== after;
         };
@@ -1334,6 +1407,7 @@ window.addEventListener('WidgetAction', (e) => {
 
         let currentState = {
             view: startingTab, 
+            preferredView: defaultView,
             filter: startingFilter, 
             contextMode: 'all', // Reverted default back to all
             projectIds: [], // Empty means 'all'
@@ -1371,7 +1445,8 @@ window.addEventListener('WidgetAction', (e) => {
                 projectIds: currentState.projectIds,
                 tags: currentState.tags,
                 sortMode: currentState.sortMode,
-                priority: currentState.priority
+                priority: currentState.priority,
+                preferredView: currentState.preferredView
             };
             try { localStorage.setItem('tasktrackr_settings_cache', JSON.stringify(payload)); } catch(e) {}
             if (auth.currentUser) {
@@ -1380,6 +1455,35 @@ window.addEventListener('WidgetAction', (e) => {
                 } catch (e) { console.error("Error saving settings", e); }
             }
         };
+
+        window.updateDefaultViewUI = () => {
+            const pref = currentState.preferredView || 'classic';
+            const selectEl = document.getElementById('setting-preferred-view');
+            if (selectEl) selectEl.value = pref;
+            const iconEl = document.getElementById('default-view-icon-menu');
+            const labelEl = document.getElementById('default-view-label-menu');
+            const isCurrentDefault = currentState.view === pref;
+            if (iconEl) {
+                iconEl.className = isCurrentDefault
+                    ? 'fa-solid fa-star text-amber-500 w-4 text-center'
+                    : 'fa-regular fa-star text-amber-500 w-4 text-center';
+            }
+            if (labelEl) {
+                labelEl.textContent = isCurrentDefault ? 'Default View (Active)' : 'Set as Default View';
+            }
+        };
+
+        window.setPreferredView = (view) => {
+            if (!validTabs.includes(view)) return;
+            currentState.preferredView = view;
+            try { localStorage.setItem('tasktrackr_preferred_view', view); } catch(e) {}
+            window.updateDefaultViewUI();
+            saveSettingsToFirebase();
+            if (typeof showToast === 'function') {
+                showToast(`Default view set to ${viewLabels[view] || view}`, 'success');
+            }
+        };
+        window.updateDefaultViewUI();
 
         window.updateFilter = (key, val) => { 
             currentState[key] = val; 
@@ -1567,6 +1671,9 @@ window.openConnectionsModal = () => {
 
     if (taskSourcesContainer) taskSourcesContainer.innerHTML = taskSources.map(renderSourceToggle).join('');
     if (calSourcesContainer) calSourcesContainer.innerHTML = calSources.map(renderSourceToggle).join('');
+
+    const prefViewSelect = document.getElementById('setting-preferred-view');
+    if (prefViewSelect) prefViewSelect.value = currentState.preferredView || 'classic';
 
     // 2. Check Token Status
             const gToken = localStorage.getItem('google_token');
@@ -3834,6 +3941,7 @@ const formatTaskPayload = (task) => {
             console.time(`setView_${view}`);
 
             if (!view || view === 'undefined') return; // Reject Shared-Nav corruptions
+            window._hasUserSwitchedView = true;
             
             if (!skipHash) {
                 let targetFilter = currentState.filter;
@@ -3848,6 +3956,7 @@ const formatTaskPayload = (task) => {
             }
             
             currentState.view = view; 
+            if (window.updateDefaultViewUI) window.updateDefaultViewUI();
             if (view !== 'calendar' && view !== 'overview') currentState.activeCalendarDay = null;
             
             const quickAdd = document.getElementById('quick-add-container'); 
@@ -3959,6 +4068,7 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
             
             if (view !== currentState.view && ['classic', 'overview', 'agenda', 'eisenhower', 'kanban', 'calendar', 'timeline'].includes(view)) {
                 currentState.view = view;
+                if (window.updateDefaultViewUI) window.updateDefaultViewUI();
                 if (typeof nav !== 'undefined' && nav.setActiveTab) {
                     try { nav.setActiveTab(view); } catch(e){}
                 }
