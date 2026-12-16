@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.8.0-alpha",
+    date: "2026-12-15",
+    changes: [
+        "In MoneyManagr (Live Fund Prices, ISIN Lookup & Monthly Idle Cash Tracking): Added the financeQuoteProxy Cloud Function in functions/index.js supporting both exchange tickers (with automatic .L fallback for GBP) and 12-character ISINs (via Yahoo Finance Search + FT Markets tearsheet fallback for UK OEICs), normalizing GBp/GBX pence to GBP and converting foreign-currency quotes to the user's selected currency; added a Check Live Prices preview modal (#live-prices-modal, syncFundLivePrices(), applyCheckedLivePrices()) in www/moneymanagr/index.html so users can review and selectively apply unit price updates and units x price holding valuations before saving; added Unit Price (#fund-unit-price), Buying Rule (#fund-whole-units), Min Order Amt (#fund-min-order), and live Idle/mo preview (#fund-waste-preview) to #fund-modal alongside Unit Price and Idle/mo columns and a global Idle/mo pill (#funds-grand-wasted) in Platform Fund Breakdowns (computeFundWasteMetrics()); clarified Min Amt? to Fractional? / Fractional / Min. Amounts? and added clickable/hoverable info tooltips (infoTip()) across fund table and modal abbreviations; and restored the truncated Financial Providers CRUD block (openProviderModal(), saveProvider(), deleteProvider())."
+    ]
+},
+    {
     version: "v18.7.1-alpha",
     date: "2026-12-14",
     changes: [

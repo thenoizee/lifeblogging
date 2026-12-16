@@ -1110,3 +1110,185 @@ exports.renderHtmlToPdf = onRequest(
     }
   }
 );
+
+// ==========================================
+// 10. MONEYMANAGR FINANCE QUOTE PROXY (Yahoo Finance v8)
+// ==========================================
+const YAHOO_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+  "Accept": "application/json",
+};
+
+async function fetchYahooChartMeta(symbol) {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d`;
+  const resp = await axios.get(url, { headers: YAHOO_HEADERS, timeout: 8000 });
+  const meta = resp.data?.chart?.result?.[0]?.meta;
+  if (!meta) return null;
+  const rawPrice = meta.regularMarketPrice ?? meta.previousClose ?? meta.chartPreviousClose;
+  if (typeof rawPrice !== "number" || !Number.isFinite(rawPrice)) return null;
+  let currency = meta.currency || "USD";
+  let price = rawPrice;
+  // Normalize sub-unit currencies (e.g. LSE GBp pence -> GBP pounds)
+  if (currency === "GBp" || currency === "GBX") {
+    price = rawPrice / 100;
+    currency = "GBP";
+  } else if (currency === "ZAc") {
+    price = rawPrice / 100;
+    currency = "ZAR";
+  }
+  return {
+    symbol: meta.symbol || symbol,
+    shortName: meta.shortName || meta.longName || symbol,
+    price,
+    currency,
+    exchangeName: meta.exchangeName || "",
+    marketTime: meta.regularMarketTime || null,
+  };
+}
+
+const ISIN_REGEX = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
+
+async function searchYahooSymbol(query, targetCurrency) {
+  const url = `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}&quotesCount=6&newsCount=0`;
+  const resp = await axios.get(url, { headers: YAHOO_HEADERS, timeout: 8000 });
+  const list = (resp.data?.quotes || []).filter((q) => q && q.symbol);
+  if (!list.length) return null;
+  if (targetCurrency === "GBP") {
+    const lse = list.find((q) => q.symbol.endsWith(".L"));
+    if (lse) return lse.symbol;
+  }
+  return list[0].symbol;
+}
+
+async function fetchFtTearsheetQuote(isin, currencyHint = "GBP") {
+  const ccy = currencyHint || "GBP";
+  const paths = ["funds", "etfs"];
+  for (const kind of paths) {
+    try {
+      const url = `https://markets.ft.com/data/${kind}/tearsheet/summary?s=${encodeURIComponent(`${isin}:${ccy}`)}`;
+      const resp = await axios.get(url, {
+        headers: {
+          "User-Agent": YAHOO_HEADERS["User-Agent"],
+          "Accept": "text/html,application/xhtml+xml",
+        },
+        timeout: 8000,
+      });
+      const html = String(resp.data || "");
+      const m = html.match(/Price\s*\(([A-Z]{3})\)[\s\S]{0,250}?<span[^>]*class="mod-ui-data-list__value"[^>]*>([\d,.]+)<\/span>/i);
+      if (!m) continue;
+      let quoteCcy = m[1].toUpperCase();
+      let price = parseFloat(m[2].replace(/,/g, ""));
+      if (!Number.isFinite(price) || price <= 0) continue;
+      if (quoteCcy === "GBX" || quoteCcy === "GBP" && m[1] === "GBp") {
+        price = price / 100;
+        quoteCcy = "GBP";
+      }
+      const titleMatch = html.match(/<h1[^>]*class="mod-tearsheet-overview__header__name[^"]*"[^>]*>([^<]+)<\/h1>/i);
+      return {
+        symbol: isin,
+        shortName: titleMatch ? titleMatch[1].trim() : isin,
+        price,
+        currency: quoteCcy,
+        exchangeName: "FT",
+        marketTime: null,
+      };
+    } catch {
+      // try next kind
+    }
+  }
+  return null;
+}
+
+async function resolveQuote(sym, targetCurrency) {
+  const isIsin = ISIN_REGEX.test(sym);
+  if (!isIsin) {
+    let data = await fetchYahooChartMeta(sym).catch(() => null);
+    if (!data && !sym.includes(".") && !sym.includes("-") && targetCurrency === "GBP") {
+      data = await fetchYahooChartMeta(`${sym}.L`).catch(() => null);
+    }
+    if (data) return data;
+  }
+  // ISIN or unresolved ticker: try Yahoo Search -> Chart
+  const matchedSymbol = await searchYahooSymbol(sym, targetCurrency).catch(() => null);
+  if (matchedSymbol) {
+    const data = await fetchYahooChartMeta(matchedSymbol).catch(() => null);
+    if (data) return data;
+  }
+  // UK/Global ISIN fallback: FT Markets tearsheet (covers UK OEICs like VGL100A / GB00B41XG308)
+  if (isIsin) {
+    const ftData = await fetchFtTearsheetQuote(sym, targetCurrency || "GBP").catch(() => null);
+    if (ftData) return ftData;
+  }
+  return null;
+}
+
+exports.financeQuoteProxy = onRequest({ cors: true }, async (req, res) => {
+  try {
+    const rawSymbols = (req.query.symbols || req.body?.symbols || "").toString();
+    const targetCurrency = ((req.query.currency || req.body?.currency || "").toString().trim().toUpperCase()) || "";
+    const symbols = [...new Set(
+      rawSymbols
+        .split(",")
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean)
+    )].slice(0, 40);
+
+    if (!symbols.length) {
+      return res.status(400).json({ error: "Missing symbols parameter" });
+    }
+
+    const quotes = {};
+    const errors = {};
+
+    await Promise.all(
+      symbols.map(async (sym) => {
+        try {
+          const data = await resolveQuote(sym, targetCurrency);
+          if (!data) {
+            errors[sym] = "No quote found";
+            return;
+          }
+          quotes[sym] = data;
+        } catch (err) {
+          errors[sym] = err.message || "Lookup failed";
+        }
+      })
+    );
+
+    // Optional FX conversion to targetCurrency
+    if (targetCurrency) {
+      const neededCurrencies = [...new Set(
+        Object.values(quotes)
+          .map((q) => q.currency)
+          .filter((c) => c && c !== targetCurrency)
+      )];
+      const fxRates = {};
+      await Promise.all(
+        neededCurrencies.map(async (fromCcy) => {
+          const fx = await fetchYahooChartMeta(`${fromCcy}${targetCurrency}=X`).catch(() => null);
+          if (fx && fx.price > 0) fxRates[fromCcy] = fx.price;
+        })
+      );
+      Object.values(quotes).forEach((q) => {
+        if (q.currency === targetCurrency) {
+          q.convertedPrice = q.price;
+          q.targetCurrency = targetCurrency;
+          q.fxRate = 1;
+        } else if (fxRates[q.currency]) {
+          q.convertedPrice = Math.round(q.price * fxRates[q.currency] * 10000) / 10000;
+          q.targetCurrency = targetCurrency;
+          q.fxRate = fxRates[q.currency];
+        }
+      });
+    }
+
+    res.json({
+      quotes,
+      errors,
+      fetchedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    logger.error("financeQuoteProxy error:", error);
+    res.status(500).json({ error: error.message || "Finance proxy failed" });
+  }
+});
