@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.9.0-alpha",
+    date: "2026-12-16",
+    changes: [
+        "In MoneyManagr (Purchase Dates, Recurring Schedules & Separate Deposit vs. Buy Cadence): Added a Purchase / Log Date picker (#qtx-date) with Today/Yesterday quick presets (setQuickDateValue()) and a Set as Recurring Schedule toggle (#qtx-recurring-toggle, #qtx-rec-freq, #qtx-rec-next-date) in Quick Log (#quick-tx-modal) so recurring expenses and income automatically register in moneySubs; added an editable Purchase / Transaction Date field (#txn-edit-date) to Edit Transaction (#transaction-details-modal); upgraded Subscriptions (#subscription-modal) with fortnightly and quarterly frequencies, end-of-month date clamping (addMonthsClamped(), advanceSubDate()), quick date presets (Today, 1st Next Mo, End of Mo), live schedule previews (describeRecurringSchedule()), inline editing (editSub(), resetSubForm()), and income-aware fulfillment (fulfillDueSub()); added Next Deposit Date (#alloc-deposit-date, onAllocDepositDateChanged()) and schedule quick-pick chips (setScheduleChip()) to Allocation Pots and Transfer Rules; and added Deposit On Date (#fund-deposit-date) alongside an optional Keep Purchase / Buy Date separate toggle (#fund-separate-purchase-date) in #fund-modal with independent Purchase Frequency (#fund-purchase-freq), auto-calculated Order / Purchase Amt (#fund-purchase-amount, syncFundPurchaseAmount()), Next Purchase Date (#fund-next-date), and Purchase Day / Schedule (#fund-purchase-day) so monthly deposits with weekly (or other) purchase cadences calculate min-order, whole-unit, and Idle/mo metrics accurately in computeFundWasteMetrics() and renderFunds().",
+        "In MoneyManagr (Expanded Fund Types, Account Types & Asset Classes): Expanded ASSET_CLASS_META and #fund-class with Multi-Asset / Mixed (multi_asset), Commodities / Gold (commodities), and Alternatives / Other (alternatives) alongside refined Equities, Bonds, Cash / Money Market, Property / REITs, Crypto / Digital, and Pension (Wrapper) labels; expanded #fund-type with Multi-Asset / Mixed Fund, Money Market Fund (MMF), Individual Stock / Share, REIT / Property Fund, Commodity / Gold ETC, Investment Trust, Gilt / Treasury, and Crypto / Digital Asset; updated inferAssetClassFromType() and onFundTypeChanged() to auto-infer the matching asset class; and expanded #alloc-type-list with Junior ISA, Workplace Pension, General Investment Account (GIA), Premium Bonds, and Crypto Wallet."
+    ]
+},
+    {
     version: "v18.8.0-alpha",
     date: "2026-12-15",
     changes: [
