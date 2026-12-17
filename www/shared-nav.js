@@ -37,7 +37,10 @@ export class AppNavigation {
     constructor(config) {
         this.appName = config.appName || 'My App';
         this.appIcon = config.appIcon || 'fa-cube';
-        this.themeColor = config.themeColor || 'blue'; 
+        this.defaultThemeColor = config.themeColor || 'blue';
+        const savedAccent = localStorage.getItem('appAccentColor');
+        const validAccentNames = ['slate','lime','orange','teal','blue','red','amber','pink','purple','green','indigo','cyan','zinc','emerald','fuchsia','rose','sky','yellow'];
+        this.themeColor = (savedAccent && validAccentNames.includes(savedAccent)) ? savedAccent : this.defaultThemeColor;
         this.tabs = config.tabs || []; 
         this.activeTab = config.activeTab || '';
         this.userEmail = config.userEmail || 'Guest';
@@ -142,6 +145,8 @@ export class AppNavigation {
                 } else {
                     this.systemThemeQuery.removeEventListener('change', this.handleSystemThemeChange);
                 }
+            } else if (e.key === 'appAccentColor' || e.key === 'appAccentHex') {
+                this.applyAccentColor(localStorage.getItem('appAccentColor') || 'default', localStorage.getItem('appAccentHex'));
             }
         });
 
@@ -631,11 +636,8 @@ export class AppNavigation {
             zinc: ['#52525b', '#3f3f46'], emerald: ['#059669', '#047857'], fuchsia: ['#c026d3', '#a21caf'],
             rose: ['#e11d48', '#be123c'], sky: ['#0284c7', '#0369a1'], yellow: ['#ca8a04', '#a16207']
         };
-        const rgb = rgbMap[this.themeColor] || '99, 102, 241'; // Fallback to indigo
-        const [primaryHex, primaryHoverHex] = hexMap[this.themeColor] || ['#4f46e5', '#4338ca'];
-        document.documentElement.style.setProperty('--primary', primaryHex);
-        document.documentElement.style.setProperty('--primary-hover', primaryHoverHex);
-        document.documentElement.style.setProperty('--primary-rgb', rgb);
+        this._rgbMap = rgbMap;
+        this._hexMap = hexMap;
 
         const savedFont = localStorage.getItem('appFont') || 'Neue Frutiger World';
         const fontStack = savedFont === 'system'
@@ -648,9 +650,31 @@ export class AppNavigation {
             /* Dynamic App-Specific Background Gradient (Stretches with content) */
             body {
                 font-family: ${fontStack} !important;
-                background-image: radial-gradient(ellipse at top, rgba(${rgb}, 0.03) 0%, transparent 80%);
+                background-image: radial-gradient(ellipse at top, rgba(var(--primary-rgb, 99, 102, 241), 0.03) 0%, transparent 80%);
                 background-repeat: no-repeat;
                 /* background-attachment: fixed removed so it scales with document height */
+            }
+            [data-custom-accent="true"] header {
+                border-top-color: var(--primary) !important;
+                border-bottom-color: rgba(var(--primary-rgb), 0.25) !important;
+                background-image: linear-gradient(to top, rgba(var(--primary-rgb), 0.08), transparent) !important;
+            }
+            [data-custom-accent="true"] #hub-container a {
+                background-color: var(--primary) !important;
+            }
+            [data-custom-accent="true"] #hub-container a:hover {
+                background-color: var(--primary-hover) !important;
+            }
+            [data-custom-accent="true"] #hub-dropdown-btn {
+                background-color: var(--primary-hover) !important;
+                border-left-color: var(--primary) !important;
+            }
+            [data-custom-accent="true"] header a[href="#"] {
+                color: var(--primary) !important;
+            }
+            [data-custom-accent="true"] .nav-tab-btn.bg-white,
+            [data-custom-accent="true"] .nav-tab-btn.dark\\:bg-gray-700 {
+                color: var(--primary) !important;
             }
             button, input, select, textarea {
                 font-family: inherit;
@@ -663,7 +687,7 @@ export class AppNavigation {
                 overscroll-behavior: contain;
             }
             .dark body, body.dark-mode {
-                background-image: radial-gradient(ellipse at top, rgba(${rgb}, 0.08) 0%, transparent 80%);
+                background-image: radial-gradient(ellipse at top, rgba(var(--primary-rgb, 99, 102, 241), 0.08) 0%, transparent 80%);
             }
             
             /* Kill default browser purple tap highlights and outlines globally */
@@ -727,6 +751,61 @@ export class AppNavigation {
             }
         `;
         document.head.appendChild(style);
+        this.applyAccentColor(localStorage.getItem('appAccentColor') || 'default', localStorage.getItem('appAccentHex'));
+    }
+
+    applyAccentColor(color, hex = null) {
+        const rgbMap = this._rgbMap || {
+            slate: '100, 116, 139', lime: '132, 204, 22', orange: '249, 115, 22',
+            teal: '20, 184, 166', blue: '59, 130, 246', red: '239, 68, 68',
+            amber: '245, 158, 11', pink: '236, 72, 153', purple: '168, 85, 247',
+            green: '34, 197, 94', indigo: '99, 102, 241', cyan: '6, 182, 212',
+            zinc: '113, 113, 122', emerald: '16, 185, 129', fuchsia: '217, 70, 239',
+            rose: '244, 63, 94', sky: '14, 165, 233', yellow: '234, 179, 8'
+        };
+        const hexMap = this._hexMap || {
+            slate: ['#475569', '#334155'], lime: ['#65a30d', '#4d7c0f'], orange: ['#ea580c', '#c2410c'],
+            teal: ['#0d9488', '#0f766e'], blue: ['#2563eb', '#1d4ed8'], red: ['#dc2626', '#b91c1c'],
+            amber: ['#d97706', '#b45309'], pink: ['#db2777', '#be185d'], purple: ['#9333ea', '#7e22ce'],
+            green: ['#16a34a', '#15803d'], indigo: ['#4f46e5', '#4338ca'], cyan: ['#0891b2', '#0e7490'],
+            zinc: ['#52525b', '#3f3f46'], emerald: ['#059669', '#047857'], fuchsia: ['#c026d3', '#a21caf'],
+            rose: ['#e11d48', '#be123c'], sky: ['#0284c7', '#0369a1'], yellow: ['#ca8a04', '#a16207']
+        };
+
+        const validColor = (color && color !== 'default' && color !== 'custom' && hexMap[color]) ? color : null;
+        if (color === 'custom' && hex && /^#[0-9a-fA-F]{6}$/.test(hex)) {
+            const r = parseInt(hex.slice(1, 3), 16);
+            const g = parseInt(hex.slice(3, 5), 16);
+            const b = parseInt(hex.slice(5, 7), 16);
+            const dr = Math.max(0, Math.round(r * 0.85));
+            const dg = Math.max(0, Math.round(g * 0.85));
+            const db = Math.max(0, Math.round(b * 0.85));
+            const hoverHex = `#${dr.toString(16).padStart(2, '0')}${dg.toString(16).padStart(2, '0')}${db.toString(16).padStart(2, '0')}`;
+            document.documentElement.style.setProperty('--primary', hex);
+            document.documentElement.style.setProperty('--primary-hover', hoverHex);
+            document.documentElement.style.setProperty('--primary-rgb', `${r}, ${g}, ${b}`);
+            document.documentElement.style.setProperty('--accent', hex);
+            document.documentElement.setAttribute('data-custom-accent', 'true');
+            localStorage.setItem('appAccentColor', 'custom');
+            localStorage.setItem('appAccentHex', hex);
+        } else {
+            const resolved = validColor || this.defaultThemeColor || 'indigo';
+            const rgb = rgbMap[resolved] || '99, 102, 241';
+            const [primaryHex, primaryHoverHex] = hexMap[resolved] || ['#4f46e5', '#4338ca'];
+            document.documentElement.style.setProperty('--primary', primaryHex);
+            document.documentElement.style.setProperty('--primary-hover', primaryHoverHex);
+            document.documentElement.style.setProperty('--primary-rgb', rgb);
+            document.documentElement.style.setProperty('--accent', primaryHex);
+            if (validColor) {
+                this.themeColor = validColor;
+                document.documentElement.setAttribute('data-custom-accent', 'true');
+                localStorage.setItem('appAccentColor', validColor);
+            } else {
+                this.themeColor = this.defaultThemeColor;
+                document.documentElement.removeAttribute('data-custom-accent');
+                localStorage.setItem('appAccentColor', 'default');
+            }
+        }
     }
 
     renderHeader() {
@@ -1199,6 +1278,14 @@ export class AppNavigation {
 
             if (!cloudAuto && cloudTheme && localStorage.getItem('theme') !== cloudTheme) {
                 this.applyTheme(cloudTheme === 'dark');
+            }
+
+            if (data.accentColor !== undefined) {
+                const localAccent = localStorage.getItem('appAccentColor') || 'default';
+                const localHex = localStorage.getItem('appAccentHex') || '';
+                if (data.accentColor !== localAccent || (data.accentHex || '') !== localHex) {
+                    this.applyAccentColor(data.accentColor, data.accentHex || null);
+                }
             }
 
             localStorage.setItem(`themeChecked_${user.uid}`, now.toString());

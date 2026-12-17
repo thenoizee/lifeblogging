@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.10.0-alpha",
+    date: "2026-12-17",
+    changes: [
+        "In Suite Appearance (Custom App Accent Colours): Added an App Accent Colour selector in Account Settings -> Appearance (www/account/index.html) with 16 preset colour swatches, a Per-App Default reset option, and a custom hex colour picker (#accent-custom-picker) persisted in localStorage and synced to Firestore (users/{uid}/settings/theme); updated AppNavigation.applyAccentColor() in www/shared-nav.js to apply chosen or custom hex colours across --primary, --primary-hover, --primary-rgb, --accent, and the shared header/tabs with cross-tab storage sync; and updated www/index.html and www/account/index.html to use CSS accent variables instead of hardcoded indigo/purple.",
+        "In TaskTrackr (Overview Scroll Preservation): Fixed the Overview split view jumping back to the top when marking a task completed while scrolled down by calling renderApp({ silent: true }) in window.completeTask() and saving/restoring #overview-list-pane and .overview-day-panel scroll positions in renderApp().",
+        "In VehicleManagr (Mobile Margins & Viewport): Improved mobile layout and viewport handling in www/vehiclemanagr/index.html by switching body to min-height: 100dvh with top-aligned flex flow and overflow-x: hidden, removing a stray </script> tag, making the vehicle pill selector flex-1 min-w-0, and tightening mobile padding/margins across cards, headers, and #auth-container with safe-area bottom clearance."
+    ]
+},
+    {
     version: "v18.9.0-alpha",
     date: "2026-12-16",
     changes: [
