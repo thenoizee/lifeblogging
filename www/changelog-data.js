@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.13.0-alpha",
+    date: "2026-12-19",
+    changes: [
+        "In RecipeManagr (Add/Edit Flow, Live Flowchart Updates, Recipe Modal, Mobile Cook Mode & Dark-Mode Print): Rebuilt #add-recipe-tab-panel into a 3-part flex shell (pinned header with #form-summary and 3-step segmented #wizard-stepper, scrollable #add-recipe-scroll-area with a collapsible #import-recipes-section drawer, and persistent bottom #form-buttons with Back/Next/Cancel/Save Changes) and fixed html/body flex-column sizing on #app-container so the action bar stays visible without overlapping the mobile bottom nav; wired window.updateStepInputOptions() across all ingredient, section, and instruction builder inputs (.ing-amount, .ing-unit, .ing-name, .ing-notes, .section-title, .step-time, .step-unit), row move/delete/insert buttons, Enter-key additions, bulk paste, and resetForm() so #live-flowchart-render-area updates live in edit mode; refined #recipe-detail-modal with a collapsed-by-default Details & Meta accordion, header metadata pills (time, yield, cuisine, meal type), numbered step badges, flex-aligned ingredient note buttons, auto-scrolling flowchart view, and single-recipe tab bar hiding; converted mobile Cook Mode (#cook-mode-modal) to a vertical split-screen showing the active step card above #cook-ingredients-panel with anchored bottom controls and tighter typography; and fixed dark-mode printing for standard recipes and flowcharts via runLightModePrint() and light-mode @media print overrides in www/recipemanagr/index.html and www/recipemanagr/style.css (with www/output.css rebuilt)."
+    ]
+},
+    {
     version: "v18.12.0-alpha",
     date: "2026-12-19",
     changes: [
