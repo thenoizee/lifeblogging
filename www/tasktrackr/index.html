@@ -178,10 +178,12 @@ body {
             overflow-y: auto; flex: 1 1 0%; min-height: 0;
         }
         .dark .overview-calendar-grid, .dark .overview-week-grid { background: rgba(75, 85, 99, 0.35); border-color: rgba(75, 85, 99, 0.35); }
-        .overview-cal-day { background: var(--card); padding: 0.25rem 0.35rem; cursor: pointer; position: relative; min-height: 32px; display: flex; flex-direction: column; gap: 3px; transition: background 0.15s; overflow: hidden; }
+        .overview-cal-day { background: var(--card); padding: 0.25rem 0.35rem; cursor: pointer; position: relative; min-height: 32px; display: flex; flex-direction: column; gap: 3px; transition: background 0.15s; overflow: hidden; contain: layout style; }
         @media (hover: hover) { .overview-cal-day:hover { background: var(--bg); } }
-        .overview-cal-day.today { background: rgba(59, 130, 246, 0.14); box-shadow: inset 0 0 0 1.5px rgba(59, 130, 246, 0.65); }
-        .overview-cal-day.selected-day { background: rgba(59, 130, 246, 0.18); box-shadow: inset 0 0 0 2px var(--primary); z-index: 2; }
+        .overview-cal-day.today { background: rgba(245, 158, 11, 0.10); box-shadow: inset 0 3px 0 0 #f59e0b; }
+        .dark .overview-cal-day.today { background: rgba(245, 158, 11, 0.14); }
+        .overview-cal-day.selected-day { background: rgba(59, 130, 246, 0.16); box-shadow: inset 0 0 0 2px var(--primary); z-index: 2; }
+        .overview-cal-day.today.selected-day { background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(59, 130, 246, 0.16)); box-shadow: inset 0 0 0 2px var(--primary); z-index: 2; }
         .overview-cal-day.drag-over { background: rgba(59, 130, 246, 0.28); box-shadow: inset 0 0 0 2px var(--primary); }
         .overview-preview-card { background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 0.75rem; padding: 0.625rem 0.75rem; margin-bottom: 0.75rem; }
         .dark .overview-preview-card { background: rgba(30, 58, 138, 0.22); border-color: rgba(59, 130, 246, 0.3); }
@@ -958,7 +960,7 @@ body {
 
                      <div class="flex-grow flex flex-col">
                          <h4 class="text-[10px] font-bold text-gray-500 uppercase mb-2 tracking-wider">Synced Calendars</h4>
-                         <div id="modal-cals-container" class="flex-grow space-y-2 max-h-[140px] overflow-y-auto bg-gray-800 p-3 rounded-lg border border-gray-700">
+                         <div id="modal-cals-container" class="flex-grow space-y-2 max-h-[260px] overflow-y-auto bg-gray-800 p-3 rounded-lg border border-gray-700">
                              <p class="text-xs text-gray-500 text-center mt-4">Connect Google Tasks to see calendars.</p>
                          </div>
                      </div>
@@ -1224,6 +1226,8 @@ window.addEventListener('WidgetAction', (e) => {
         
         const applySettingsToState = (s) => {
             if (!s) return false;
+            let currentEnabledGcals = [];
+            try { currentEnabledGcals = JSON.parse(localStorage.getItem('enabled_gcals') || '[]'); } catch(e) {}
             const before = JSON.stringify({
                 visibleSources: currentState.visibleSources,
                 projectIds: currentState.projectIds,
@@ -1231,7 +1235,8 @@ window.addEventListener('WidgetAction', (e) => {
                 sortMode: currentState.sortMode,
                 priority: currentState.priority,
                 preferredView: currentState.preferredView,
-                view: currentState.view
+                view: currentState.view,
+                enabledGcals: currentEnabledGcals
             });
             if (s.visibleSources) currentState.visibleSources = s.visibleSources;
             if (s.projectIds) currentState.projectIds = s.projectIds;
@@ -1242,12 +1247,16 @@ window.addEventListener('WidgetAction', (e) => {
             }
             if (s.sortMode) currentState.sortMode = s.sortMode;
             if (s.priority) currentState.priority = s.priority;
+            if (Array.isArray(s.enabledGcals)) {
+                currentEnabledGcals = s.enabledGcals;
+                try { localStorage.setItem('enabled_gcals', JSON.stringify(s.enabledGcals)); } catch(e) {}
+            }
             if (s.preferredView && validTabs.includes(s.preferredView)) {
                 currentState.preferredView = s.preferredView;
                 try { localStorage.setItem('tasktrackr_preferred_view', s.preferredView); } catch(e) {}
                 if (!hasExplicitHashView && !window._hasUserSwitchedView && currentState.view !== s.preferredView) {
                     currentState.view = s.preferredView;
-                    if (['calendar', 'timeline', 'eisenhower', 'kanban', 'agenda'].includes(s.preferredView) && currentState.filter === 'inbox') {
+                    if (['overview', 'calendar', 'timeline', 'eisenhower', 'kanban', 'agenda'].includes(s.preferredView) && currentState.filter === 'inbox') {
                         currentState.filter = 'all';
                     } else if (s.preferredView === 'classic' && currentState.filter === 'all') {
                         currentState.filter = 'inbox';
@@ -1267,23 +1276,32 @@ window.addEventListener('WidgetAction', (e) => {
                 sortMode: currentState.sortMode,
                 priority: currentState.priority,
                 preferredView: currentState.preferredView,
-                view: currentState.view
+                view: currentState.view,
+                enabledGcals: currentEnabledGcals
             });
             return before !== after;
         };
 
         const saveTaskCacheToStorage = (cache) => {
+            const stripTransient = (arr) => arr.map(t => {
+                if (!t._nestedTasks && !t._customStyle && !t._customClass) return t;
+                const copy = { ...t };
+                delete copy._nestedTasks;
+                delete copy._customStyle;
+                delete copy._customClass;
+                return copy;
+            });
             try {
-                const clean = cache.map(t => {
-                    if (!t._nestedTasks && !t._customStyle && !t._customClass) return t;
-                    const copy = { ...t };
-                    delete copy._nestedTasks;
-                    delete copy._customStyle;
-                    delete copy._customClass;
-                    return copy;
-                });
-                localStorage.setItem('ticktrackr_tasks', JSON.stringify(clean));
-            } catch (e) { console.error("Error saving task cache:", e); }
+                localStorage.setItem('ticktrackr_tasks', JSON.stringify(stripTransient(cache)));
+            } catch (e) {
+                // QuotaExceededError fallback: drop re-fetchable GCal events so user tasks are never lost
+                try {
+                    const essential = stripTransient(cache.filter(t => t.source !== 'google_calendar' && t.kind !== 'google_calendar'));
+                    localStorage.setItem('ticktrackr_tasks', JSON.stringify(essential));
+                } catch (e2) {
+                    console.error("Error saving task cache:", e2);
+                }
+            }
         };
 
         onAuthStateChanged(auth, async (user) => {
@@ -1440,13 +1458,16 @@ window.addEventListener('WidgetAction', (e) => {
         };
 
         const saveSettingsToFirebase = async () => {
+            let enabledGcals = [];
+            try { enabledGcals = JSON.parse(localStorage.getItem('enabled_gcals') || '[]'); } catch(e) {}
             const payload = {
                 visibleSources: currentState.visibleSources,
                 projectIds: currentState.projectIds,
                 tags: currentState.tags,
                 sortMode: currentState.sortMode,
                 priority: currentState.priority,
-                preferredView: currentState.preferredView
+                preferredView: currentState.preferredView,
+                enabledGcals
             };
             try { localStorage.setItem('tasktrackr_settings_cache', JSON.stringify(payload)); } catch(e) {}
             if (auth.currentUser) {
@@ -1707,31 +1728,25 @@ window.openConnectionsModal = () => {
                 };
             }
 
-            // 5. Inject Calendar Toggles
-            const modalContent = document.querySelector('#connections-modal .border-t.border-gray-700');
-            let calsHtmlContainer = document.getElementById('modal-cals-container');
-            if (calsHtmlContainer) calsHtmlContainer.remove(); // clear old
-
-            if (window.availableGoogleCalendars && window.availableGoogleCalendars.length > 0) {
-                let enabledCals = [];
-                try { enabledCals = JSON.parse(localStorage.getItem('enabled_gcals') || '[]'); } catch(e){}
-                
-                const calsDiv = document.createElement('div');
-                calsDiv.id = 'modal-cals-container';
-                calsDiv.className = 'mb-6';
-                let calsHtml = `<h4 class="text-xs font-bold text-gray-500 uppercase mb-2">Google Calendars</h4><div class="space-y-2 max-h-40 overflow-y-auto bg-gray-800 p-3 rounded-lg border border-gray-700">`;
-                
-                window.availableGoogleCalendars.forEach(cal => {
-                    const isChecked = enabledCals.includes(cal.id) ? 'checked' : '';
-                    calsHtml += `
-                    <label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer hover:bg-gray-700 p-1 rounded transition">
-                        <input type="checkbox" class="task-checkbox" ${isChecked} onchange="window.toggleGCal('${cal.id}', this.checked)">
-                        <span class="truncate flex-grow flex items-center gap-2"><i class="fa-solid fa-circle text-[10px]" style="color: ${cal.backgroundColor || '#EA4335'}"></i> ${escapeHtml(cal.summary)}</span>
-                    </label>`;
-                });
-                calsHtml += `</div>`;
-                calsDiv.innerHTML = calsHtml;
-                modalContent.parentNode.insertBefore(calsDiv, modalContent);
+            // 5. Populate Calendar Toggles inside Synced Calendars container
+            const calsHtmlContainer = document.getElementById('modal-cals-container');
+            if (calsHtmlContainer) {
+                if (window.availableGoogleCalendars && window.availableGoogleCalendars.length > 0) {
+                    let enabledCals = [];
+                    try { enabledCals = JSON.parse(localStorage.getItem('enabled_gcals') || '[]'); } catch(e){}
+                    let calsHtml = '';
+                    window.availableGoogleCalendars.forEach(cal => {
+                        const isChecked = enabledCals.includes(cal.id) ? 'checked' : '';
+                        calsHtml += `
+                        <label class="flex items-center gap-2 text-xs sm:text-sm text-gray-300 cursor-pointer hover:bg-gray-700 p-1.5 rounded transition">
+                            <input type="checkbox" class="task-checkbox" ${isChecked} onchange="window.toggleGCal('${escapeJsArg(cal.id)}', this.checked)">
+                            <span class="truncate flex-grow flex items-center gap-2"><i class="fa-solid fa-circle text-[10px] shrink-0" style="color: ${cal.backgroundColor || '#EA4335'}"></i><span class="truncate">${escapeHtml(cal.summary)}</span></span>
+                        </label>`;
+                    });
+                    calsHtmlContainer.innerHTML = calsHtml;
+                } else {
+                    calsHtmlContainer.innerHTML = '<p class="text-xs text-gray-500 text-center mt-4">Connect Google Tasks to see calendars.</p>';
+                }
             }
 
             document.getElementById('connections-modal').classList.remove('hidden');
@@ -1746,6 +1761,7 @@ window.openConnectionsModal = () => {
                 enabledCals = enabledCals.filter(id => id !== calId);
             }
             localStorage.setItem('enabled_gcals', JSON.stringify(enabledCals));
+            saveSettingsToFirebase();
             showToast('Calendar preferences saved. Refreshing...', 'success');
             window.refreshData();
         };
@@ -2488,7 +2504,7 @@ window.connectGoogle = async () => {
         // Redirect to Google to get an offline authorization code
         const clientId = "963185683535-mpnnlbgacn90m4ak55h6qllucsm9hn6m.apps.googleusercontent.com"; 
         const redirectUri = window.location.origin + "/tasktrackr/callback.html"; 
-        const scope = "https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/calendar.readonly";
+        const scope = "https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events";
         const state = auth.currentUser.uid + "_google";
         
         const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${encodeURIComponent(scope)}&access_type=offline&prompt=consent&state=${state}`;
@@ -2593,9 +2609,11 @@ const googleApi = async (endpoint, method = 'GET', body = null, base = 'https://
         }
 
         if (!res.ok) {
+            window._lastGoogleApiStatus = res.status;
             console.error(`Google API HTTP Error ${res.status} on ${endpoint}`);
             return null;
         }
+        window._lastGoogleApiStatus = res.status;
         if (method === 'DELETE' || res.status === 204) return true;
         return await res.json();
     } catch (e) {
@@ -2660,7 +2678,11 @@ const fetchGoogleData = async () => {
 
     const calendarPipeline = (async () => {
         try {
-            const timeMin = new Date().toISOString();
+            const past = new Date();
+            past.setMonth(past.getMonth() - 1);
+            past.setDate(1);
+            past.setHours(0, 0, 0, 0);
+            const timeMin = past.toISOString();
             const future = new Date();
             future.setMonth(future.getMonth() + 2);
             const timeMax = future.toISOString();
@@ -2676,6 +2698,7 @@ const fetchGoogleData = async () => {
                     const primary = calListItems.find(c => c.primary);
                     if (primary) enabledCals = [primary.id];
                     localStorage.setItem('enabled_gcals', JSON.stringify(enabledCals));
+                    saveSettingsToFirebase();
                 }
 
                 const activeCals = calListItems.filter(cal => enabledCals.includes(cal.id));
@@ -3420,7 +3443,32 @@ const formatTaskPayload = (task) => {
     };
 
     let html = '';
-    
+
+    // 0. MOBILE VIEWS SWITCHER (Desktop uses top AppNavigation tabs)
+    if (!isCollapsed) {
+        const mobileViews = [
+            { id: 'classic', label: 'Classic', icon: 'fa-solid fa-list-check' },
+            { id: 'overview', label: 'Overview', icon: 'fa-solid fa-table-columns' },
+            { id: 'agenda', label: 'Agenda', icon: 'fa-solid fa-clock' },
+            { id: 'eisenhower', label: 'Matrix', icon: 'fa-solid fa-border-all' },
+            { id: 'kanban', label: 'Kanban', icon: 'fa-solid fa-columns' },
+            { id: 'calendar', label: 'Calendar', icon: 'fa-regular fa-calendar' },
+            { id: 'timeline', label: 'Timeline', icon: 'fa-solid fa-timeline' }
+        ];
+        html += `<div class="lg:hidden mb-3 pb-3 border-b border-gray-200 dark:border-gray-700/70">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400 px-1 mb-1.5">Views</div>
+            <div class="grid grid-cols-2 gap-1.5">
+                ${mobileViews.map(v => {
+                    const active = currentState.view === v.id;
+                    return `<button type="button" onclick="window.setView('${v.id}'); if(window.innerWidth < 1024) window.toggleSidebar();" class="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold transition ${active ? 'bg-blue-600 text-white shadow-sm' : 'bg-gray-100 dark:bg-gray-800/80 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'}">
+                        <i class="${v.icon} w-3.5 text-center text-[11px]"></i>
+                        <span class="truncate">${v.label}</span>
+                    </button>`;
+                }).join('')}
+            </div>
+        </div>`;
+    }
+
     // 1. REVIEW BUTTON
     html += `<div class="mb-3 space-y-1">`;
     if(isCollapsed) {
@@ -3685,6 +3733,7 @@ const formatTaskPayload = (task) => {
                 dragClass: 'sortable-drag',
                 delay: 150,
                 delayOnTouchOnly: true,
+                touchStartThreshold: 5,
                 onMove: (evt, originalEvent) => {
                     if (originalEvent) {
                         const hoveredEl = document.elementFromPoint(originalEvent.clientX, originalEvent.clientY);
@@ -3966,18 +4015,24 @@ const formatTaskPayload = (task) => {
                 if (quickAdd) quickAdd.classList.remove('hidden');
             }
 
+            // Clean up Sortable instances before wiping DOM to prevent detached-node leaks
+            if (window.activeSortables && window.activeSortables.length > 0) {
+                window.activeSortables.forEach(s => { try { s.destroy(); } catch(e) {} });
+                window.activeSortables = [];
+            }
+
             // [PERF] Instantly clear DOM to dump old elements from RAM (crucial for low-RAM mobile)
             if (els.content) {
                 els.content.scrollTop = 0;
-                els.content.innerHTML = '<div class="flex justify-center p-12"><i class="fa-solid fa-spinner fa-spin text-3xl text-gray-400"></i></div>';
+                els.content.innerHTML = taskCache.length > 350
+                    ? '<div class="flex justify-center p-12"><i class="fa-solid fa-spinner fa-spin text-3xl text-gray-400"></i></div>'
+                    : '';
             }
 
-            // [PERF] Yield thread so UI updates immediately (button highlights, quick add hides, etc.)
+            // [PERF] Yield 1 frame so UI updates immediately (button highlights, quick add hides, etc.)
             requestAnimationFrame(() => {
-                setTimeout(() => {
-                    renderApp();
-                    console.timeEnd(`setView_${view}`);
-                }, 0);
+                renderApp();
+                console.timeEnd(`setView_${view}`);
             });
         };
         // Add these functions
@@ -4063,7 +4118,7 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
 
             const parts = hash.split('/');
             const view = parts[0] || 'classic';
-            const filter = parts[1] || (['calendar','timeline','eisenhower','agenda','kanban'].includes(view) ? 'all' : 'inbox');
+            const filter = parts[1] || (['overview','calendar','timeline','eisenhower','agenda','kanban'].includes(view) ? 'all' : 'inbox');
             let changed = false;
             
             if (view !== currentState.view && ['classic', 'overview', 'agenda', 'eisenhower', 'kanban', 'calendar', 'timeline'].includes(view)) {
@@ -4092,7 +4147,6 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
             clearTimeout(_searchRenderTimer);
             _searchRenderTimer = setTimeout(() => renderApp(), 150);
         };
-        window.updateFilter = (key, val) => { currentState[key] = val; renderApp(); };
         window.resetFilters = () => {
             currentState.projectId = 'all';
             currentState.projectIds = [];
@@ -4632,7 +4686,8 @@ window.toggleRepeatOptions = () => {
             document.querySelectorAll('.mobile-nav-item').forEach(btn => btn.classList.remove('active-nav'));
             
             let activeMobId = null;
-            if (currentState.view === 'calendar') activeMobId = 'mob-nav-calendar';
+            if (currentState.view === 'overview') activeMobId = 'mob-nav-overview';
+            else if (currentState.view === 'calendar') activeMobId = 'mob-nav-calendar';
             else if (currentState.filter === 'today') activeMobId = 'mob-nav-today';
             else if (currentState.view === 'classic' && currentState.filter === 'inbox') activeMobId = 'mob-nav-inbox';
             
@@ -4642,7 +4697,11 @@ window.toggleRepeatOptions = () => {
             }
             // -------------------------------------
 
-            window.renderProjectSidebar();
+            const curSidebarSig = `${currentState.view}|${currentState.filter}|${currentState.projectId || ''}|${getProjectSignature(projectMap)}|${getCacheSignature(taskCache)}`;
+            if (window._lastSidebarSig !== curSidebarSig) {
+                window._lastSidebarSig = curSidebarSig;
+                window.renderProjectSidebar();
+            }
             const iconMenu = document.getElementById('compact-icon-menu');
             
             // Suspend compact mode visually for Calendar & Agenda to prevent squashed UI & overlapping multi-hour blocks
@@ -4657,10 +4716,12 @@ window.toggleRepeatOptions = () => {
             } 
             if (currentState.filter === 'projects') { renderProjectsManager(); els.taskCounter.textContent = '-'; return; }
         
-        // Populate Multi-Tag Dropdown
+        // Populate Multi-Tag Dropdown (memoized across tab switches)
         const tagDropdown = document.getElementById('multi-tag-dropdown');
         const tagLabel = document.getElementById('multi-tag-label');
-        if (tagDropdown && tagLabel) {
+        const curTagDropSig = `${(currentState.tags || []).join(',')}|${getCacheSignature(taskCache)}`;
+        if (tagDropdown && tagLabel && window._lastTagDropSig !== curTagDropSig) {
+            window._lastTagDropSig = curTagDropSig;
             const uniqueTags = new Set();
             taskCache.forEach(t => { if (t.tags) t.tags.forEach(tag => uniqueTags.add(tag)); });
             
@@ -4685,10 +4746,12 @@ window.toggleRepeatOptions = () => {
             tagDropdown.innerHTML = tagOpts;
         }
 
-        // Populate Lists/Projects Multi-Select
+        // Populate Lists/Projects Multi-Select (memoized across tab switches)
         const listDropdown = document.getElementById('multi-project-dropdown');
         const listLabel = document.getElementById('multi-project-label');
-        if (listDropdown && listLabel) {
+        const curProjDropSig = `${(currentState.projectIds || []).join(',')}|${currentState.visibleSources.google_calendar}|${getProjectSignature(projectMap)}|${(window.availableGoogleCalendars || []).length}|${localStorage.getItem('enabled_gcals') || ''}`;
+        if (listDropdown && listLabel && window._lastProjDropSig !== curProjDropSig) {
+            window._lastProjDropSig = curProjDropSig;
             const isAll = currentState.projectIds.length === 0;
             listLabel.textContent = isAll ? 'All Lists & Cals' : `${currentState.projectIds.length} Selected`;
             
@@ -5742,7 +5805,7 @@ const renderTaskCard = (task) => {
         };
 
         window.setOverviewCalMode = (mode) => {
-            currentState.overviewCalMode = mode === 'week' ? 'week' : 'month';
+            currentState.overviewCalMode = ['week', 'day'].includes(mode) ? mode : 'month';
             localStorage.setItem('tasktrackr_overview_cal_mode', currentState.overviewCalMode);
             renderApp();
         };
@@ -5754,7 +5817,15 @@ const renderTaskCard = (task) => {
         };
 
         window.shiftOverviewCalendar = (offset) => {
-            if (currentState.overviewCalMode === 'week') {
+            const isMobile = window.innerWidth < 768;
+            const effMode = isMobile && currentState.overviewCalMode === 'month' ? 'week' : currentState.overviewCalMode;
+            if (effMode === 'day') {
+                const baseStr = currentState.overviewSelectedDay || formatLocalDateKey(currentCalendarDate);
+                const d = new Date(baseStr + 'T00:00:00');
+                d.setDate(d.getDate() + offset);
+                currentCalendarDate = d;
+                currentState.overviewSelectedDay = formatLocalDateKey(d);
+            } else if (effMode === 'week') {
                 currentCalendarDate.setDate(currentCalendarDate.getDate() + (offset * 7));
             } else {
                 currentCalendarDate.setMonth(currentCalendarDate.getMonth() + offset);
@@ -5808,19 +5879,28 @@ const renderTaskCard = (task) => {
          * + classic task list in the bottom pane.
          */
         const renderOverview = (tasks) => {
+            const isMobileViewport = window.innerWidth < 768;
             const date = currentCalendarDate;
             const year = date.getFullYear();
             const month = date.getMonth();
             const monthName = date.toLocaleString('default', { month: 'long' });
-            const isWeekMode = currentState.overviewCalMode === 'week';
+            const effectiveMode = isMobileViewport
+                ? (currentState.overviewCalMode === 'day' ? 'day' : 'week')
+                : (currentState.overviewCalMode === 'week' ? 'week' : 'month');
+            const isDayMode = effectiveMode === 'day';
+            const isWeekMode = effectiveMode === 'week';
             const isCollapsed = currentState.overviewCalCollapsed;
             const eventsByDate = {};
 
-            // Determine visible date window (either current week or current month) + always include today for "Up Next"
+            // Determine visible date window (day, week, or month) + always include today for "Up Next"
             const now = new Date();
             const todayKey = formatLocalDateKey(now);
             let windowStart, windowEnd;
-            if (isWeekMode) {
+            if (isDayMode) {
+                const targetStr = currentState.overviewSelectedDay || formatLocalDateKey(date);
+                windowStart = new Date(targetStr + 'T00:00:00');
+                windowEnd = new Date(targetStr + 'T00:00:00');
+            } else if (isWeekMode) {
                 windowStart = new Date(date.getFullYear(), date.getMonth(), date.getDate() - date.getDay());
                 windowEnd = new Date(windowStart.getFullYear(), windowStart.getMonth(), windowStart.getDate() + 6);
             } else {
@@ -5947,12 +6027,19 @@ const renderTaskCard = (task) => {
                     </button>`;
             }
 
-            // Build calendar grid (Month or Week)
+            // Build calendar grid (Day, Week, or Month)
             let headerTitle = `${monthName} ${year}`;
             let windowEventCount = 0;
             let gridHtml = '';
 
-            if (isWeekMode) {
+            if (isDayMode) {
+                const dayKey = formatLocalDateKey(windowStart);
+                const dayEvents = eventsByDate[dayKey] || [];
+                windowEventCount = dayEvents.length;
+                headerTitle = dayKey === todayKey
+                    ? `Today · ${windowStart.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+                    : windowStart.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+            } else if (isWeekMode) {
                 const endMonth = windowEnd.toLocaleString('default', { month: 'short' });
                 const startMonth = windowStart.toLocaleString('default', { month: 'short' });
                 headerTitle = startMonth === endMonth
@@ -5968,8 +6055,17 @@ const renderTaskCard = (task) => {
 
                     const isToday = dateKey === todayKey;
                     const isSelected = currentState.overviewSelectedDay === dateKey;
-                    const todayStyle = isToday && !isSelected ? 'today' : '';
+                    const todayStyle = isToday ? 'today' : '';
                     const selectedStyle = isSelected ? 'selected-day' : '';
+
+                    if (isMobileViewport) {
+                        gridHtml += `<div class="overview-cal-day items-center justify-center py-1.5 ${todayStyle} ${selectedStyle}" onclick="window.selectOverviewDay('${dateKey}')" data-date="${dateKey}">
+                            <span class="text-[9px] font-bold tracking-wider pointer-events-none ${isToday ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'}">${weekDayNames[i]}</span>
+                            <span class="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold pointer-events-none ${isToday ? 'bg-amber-500 text-white shadow-sm' : (isSelected ? 'bg-blue-500 text-white' : 'text-gray-700 dark:text-gray-200')}">${cellDate.getDate()}</span>
+                            ${dayEvents.length > 0 ? `<span class="text-[9px] bg-blue-500/15 text-blue-600 dark:text-blue-400 px-1.5 rounded-full font-mono font-bold pointer-events-none">${dayEvents.length}</span>` : `<span class="h-3.5"></span>`}
+                        </div>`;
+                        continue;
+                    }
 
                     const maxBars = 5;
                     const eventBars = dayEvents.slice(0, maxBars).map(e => {
@@ -5987,8 +6083,9 @@ const renderTaskCard = (task) => {
                     gridHtml += `<div class="overview-cal-day ${todayStyle} ${selectedStyle}" onclick="window.selectOverviewDay('${dateKey}')" data-date="${dateKey}">
                         <div class="flex justify-between items-center pointer-events-none pb-1 mb-0.5 border-b border-gray-200/60 dark:border-gray-700/50">
                             <div class="flex items-center gap-1.5">
-                                <span class="text-[10px] font-bold tracking-wider ${isToday ? 'text-blue-500' : 'text-gray-400'}">${weekDayNames[i]}</span>
-                                <span class="flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold ${isToday ? 'bg-blue-500 text-white' : 'text-gray-700 dark:text-gray-200'}">${cellDate.getDate()}</span>
+                                <span class="text-[10px] font-bold tracking-wider ${isToday ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'}">${weekDayNames[i]}</span>
+                                <span class="flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold ${isToday ? 'bg-amber-500 text-white shadow-sm' : (isSelected ? 'bg-blue-500 text-white' : 'text-gray-700 dark:text-gray-200')}">${cellDate.getDate()}</span>
+                                ${isToday ? `<span class="text-[8px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400">Today</span>` : ''}
                             </div>
                             ${dayEvents.length > 0 ? `<span class="text-[9px] bg-gray-200/80 dark:bg-gray-700 text-gray-700 dark:text-gray-200 px-1.5 rounded-full font-mono font-bold">${dayEvents.length}</span>` : ''}
                         </div>
@@ -6018,7 +6115,7 @@ const renderTaskCard = (task) => {
                     const dayEvents = eventsByDate[dateKey] || [];
                     const isToday = dateKey === todayKey;
                     const isSelected = currentState.overviewSelectedDay === dateKey;
-                    const todayStyle = isToday && !isSelected ? 'today' : '';
+                    const todayStyle = isToday ? 'today' : '';
                     const selectedStyle = isSelected ? 'selected-day' : '';
 
                     const maxBars = 2;
@@ -6035,9 +6132,9 @@ const renderTaskCard = (task) => {
 
                     gridHtml += `<div class="overview-cal-day ${todayStyle} ${selectedStyle}" onclick="window.selectOverviewDay('${dateKey}')" data-date="${dateKey}">
                         <div class="flex justify-between items-center pointer-events-none">
-                            <div class="flex items-center gap-1">
-                                <span class="flex items-center justify-center w-4 h-4 rounded-full text-[10px] font-bold ${isToday ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 dark:text-gray-300'}">${d}</span>
-                                ${isToday ? `<span class="text-[8px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">Today</span>` : ''}
+                            <div class="flex items-center gap-1 min-w-0">
+                                <span class="flex items-center justify-center w-4 h-4 rounded-full text-[10px] font-bold shrink-0 ${isToday ? 'bg-amber-500 text-white shadow-sm' : (isSelected ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 dark:text-gray-300')}">${d}</span>
+                                ${isToday ? `<span class="hidden sm:inline text-[8px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400 truncate">Today</span>` : ''}
                             </div>
                             ${dayEvents.length > 0 ? `<span class="text-[8px] bg-gray-200/80 dark:bg-gray-700 text-gray-700 dark:text-gray-200 px-1 rounded font-mono font-bold">${dayEvents.length}</span>` : ''}
                         </div>
@@ -6056,7 +6153,7 @@ const renderTaskCard = (task) => {
             }
 
             const splitPct = Math.min(65, Math.max(20, currentState.overviewSplitPct || 33.3333));
-            const paneStyle = isCollapsed ? '' : `style="height: ${splitPct}%"`;
+            const paneStyle = isCollapsed ? '' : (isMobileViewport ? 'style="height: auto; max-height: 44%;"' : `style="height: ${splitPct}%"`);
 
             // Prepare right-side Day Details panel (defaults to Today when no day is explicitly selected)
             const detailKey = currentState.overviewSelectedDay || todayKey;
@@ -6088,25 +6185,44 @@ const renderTaskCard = (task) => {
                     <span class="text-[11px]">No events</span>
                 </div>`;
 
+            const modeToggleHtml = isMobileViewport
+                ? `<div class="inline-flex rounded-lg bg-gray-200/80 dark:bg-gray-800 p-0.5">
+                        <button onclick="window.setOverviewCalMode('week')" class="px-2 py-0.5 rounded-md text-[10px] font-bold transition ${isWeekMode ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400'}">Week</button>
+                        <button onclick="window.setOverviewCalMode('day')" class="px-2 py-0.5 rounded-md text-[10px] font-bold transition ${isDayMode ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400'}">Day</button>
+                    </div>`
+                : `<div class="inline-flex rounded-lg bg-gray-200/80 dark:bg-gray-800 p-0.5 mr-1">
+                        <button onclick="window.setOverviewCalMode('month')" class="px-2 py-0.5 rounded-md text-[10px] font-bold transition ${!isWeekMode ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'}">Month</button>
+                        <button onclick="window.setOverviewCalMode('week')" class="px-2 py-0.5 rounded-md text-[10px] font-bold transition ${isWeekMode ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'}">Week</button>
+                    </div>`;
+
             els.content.innerHTML = `
                 <div class="overview-container">
                     <div id="overview-calendar-pane" class="overview-calendar-pane ${isCollapsed ? 'collapsed' : ''} bg-[var(--card)] border border-gray-200 dark:border-gray-700/80 rounded-2xl p-2.5 sm:p-3 shadow-sm" ${paneStyle}>
-                        <div class="flex justify-between items-center gap-2 ${isCollapsed ? '' : 'mb-1.5'} shrink-0">
-                            <div class="flex items-center gap-2 min-w-0">
-                                <i class="fa-regular fa-calendar text-red-500 text-xs sm:text-sm shrink-0"></i>
-                                <h2 class="text-sm sm:text-base font-extrabold text-gray-900 dark:text-white tracking-tight truncate">${headerTitle}</h2>
-                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 shrink-0">${windowEventCount} events</span>
-                                ${upNextHtml}
-                            </div>
-                            <div class="flex items-center gap-1 shrink-0">
-                                <div class="inline-flex rounded-lg bg-gray-200/80 dark:bg-gray-800 p-0.5 mr-1">
-                                    <button onclick="window.setOverviewCalMode('month')" class="px-2 py-0.5 rounded-md text-[10px] font-bold transition ${!isWeekMode ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'}">Month</button>
-                                    <button onclick="window.setOverviewCalMode('week')" class="px-2 py-0.5 rounded-md text-[10px] font-bold transition ${isWeekMode ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-800'}">Week</button>
+                        <div class="flex flex-col md:flex-row md:justify-between md:items-center gap-1.5 ${isCollapsed ? '' : 'mb-1.5'} shrink-0">
+                            <div class="flex items-center justify-between gap-2 min-w-0">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <i class="fa-regular fa-calendar text-red-500 text-xs sm:text-sm shrink-0"></i>
+                                    <h2 class="text-sm sm:text-base font-extrabold text-gray-900 dark:text-white tracking-tight truncate">${headerTitle}</h2>
+                                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 shrink-0">${windowEventCount} events</span>
+                                    ${upNextHtml}
                                 </div>
-                                <button onclick="window.jumpToToday()" class="px-2 py-1 bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-200 rounded hover:bg-gray-300 dark:hover:bg-gray-700 text-[10px] font-bold transition">Today</button>
-                                <button onclick="window.shiftOverviewCalendar(-1)" class="w-6 h-6 flex items-center justify-center bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded hover:bg-gray-300 dark:hover:bg-gray-700 text-xs transition" title="Previous"><i class="fa-solid fa-chevron-left"></i></button>
-                                <button onclick="window.shiftOverviewCalendar(1)" class="w-6 h-6 flex items-center justify-center bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded hover:bg-gray-300 dark:hover:bg-gray-700 text-xs transition" title="Next"><i class="fa-solid fa-chevron-right"></i></button>
-                                <button type="button" onclick="window.toggleOverviewCalCollapse()" class="ml-1 px-2 py-1 rounded bg-gray-200/80 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:text-blue-500 text-[10px] font-bold transition flex items-center gap-1" title="${isCollapsed ? 'Expand Calendar' : 'Collapse Calendar'}">
+                                <button type="button" onclick="window.toggleOverviewCalCollapse()" class="md:hidden px-2 py-1 rounded bg-gray-200/80 dark:bg-gray-800 text-gray-600 dark:text-gray-300 text-[10px] font-bold shrink-0" title="${isCollapsed ? 'Expand Calendar' : 'Collapse Calendar'}">
+                                    <i class="fa-solid ${isCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'}"></i>
+                                </button>
+                            </div>
+                            <div class="flex items-center justify-between md:justify-end gap-1.5 shrink-0">
+                                <div class="flex items-center gap-1">
+                                    ${modeToggleHtml}
+                                    <button onclick="window.jumpToToday()" class="px-2 py-1 bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-200 rounded hover:bg-gray-300 dark:hover:bg-gray-700 text-[10px] font-bold transition">Today</button>
+                                    <button onclick="window.shiftOverviewCalendar(-1)" class="w-6 h-6 flex items-center justify-center bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded hover:bg-gray-300 dark:hover:bg-gray-700 text-xs transition" title="Previous"><i class="fa-solid fa-chevron-left"></i></button>
+                                    <button onclick="window.shiftOverviewCalendar(1)" class="w-6 h-6 flex items-center justify-center bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400 rounded hover:bg-gray-300 dark:hover:bg-gray-700 text-xs transition" title="Next"><i class="fa-solid fa-chevron-right"></i></button>
+                                </div>
+                                <div class="flex md:hidden items-center gap-1">
+                                    <button onclick="window.openAddTaskForDate('${detailKey}')" class="w-6 h-6 flex items-center justify-center rounded-md text-[10px] bg-blue-500/15 text-blue-500" title="Add Task for This Day"><i class="fa-solid fa-plus"></i></button>
+                                    <button onclick="window.toggleOverviewDayFilter()" class="w-6 h-6 flex items-center justify-center rounded-md text-[10px] ${isFiltering ? 'bg-blue-600 text-white' : 'bg-gray-200 dark:bg-gray-800 text-gray-500 dark:text-gray-400'}" title="Filter Task List to This Day"><i class="fa-solid fa-filter"></i></button>
+                                    <button onclick="window.showDayTasks('${detailKey}')" class="w-6 h-6 flex items-center justify-center rounded-md text-[10px] bg-gray-200 dark:bg-gray-800 text-gray-500 dark:text-gray-400" title="Open Full Hourly Plan"><i class="fa-regular fa-clock"></i></button>
+                                </div>
+                                <button type="button" onclick="window.toggleOverviewCalCollapse()" class="hidden md:flex ml-1 px-2 py-1 rounded bg-gray-200/80 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:text-blue-500 text-[10px] font-bold transition items-center gap-1" title="${isCollapsed ? 'Expand Calendar' : 'Collapse Calendar'}">
                                     <i class="fa-solid ${isCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'}"></i>
                                     <span class="hidden md:inline">${isCollapsed ? 'Show' : 'Hide'}</span>
                                 </button>
@@ -6115,10 +6231,19 @@ const renderTaskCard = (task) => {
                         ${isCollapsed ? '' : `
                         <div class="overview-top-body">
                             <div class="overview-cal-main">
-                                ${isWeekMode ? '' : `<div class="grid grid-cols-7 gap-1 mb-1 text-center text-[10px] font-bold text-gray-400 uppercase shrink-0"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div>`}
-                                <div class="${isWeekMode ? 'overview-week-grid' : 'overview-calendar-grid'} custom-scrollbar">
-                                    ${gridHtml}
-                                </div>
+                                ${isMobileViewport
+                                    ? (isDayMode
+                                        ? `<div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-1.5 pr-0.5">${detailItemsHtml}</div>`
+                                        : `<div class="overview-week-grid shrink-0 !flex-none mb-1.5">${gridHtml}</div>
+                                           <div class="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 flex items-center justify-between">
+                                               <span>${detailLabel}</span>
+                                               <span class="text-blue-500">${detailEvents.length} events</span>
+                                           </div>
+                                           <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-1.5 pr-0.5">${detailItemsHtml}</div>`)
+                                    : `${isWeekMode ? '' : `<div class="grid grid-cols-7 gap-1 mb-1 text-center text-[10px] font-bold text-gray-400 uppercase shrink-0"><div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div></div>`}
+                                       <div class="${isWeekMode ? 'overview-week-grid' : 'overview-calendar-grid'} custom-scrollbar">
+                                           ${gridHtml}
+                                       </div>`}
                             </div>
                             <div class="overview-day-panel">
                                 <div class="flex items-center justify-between gap-1 pb-1.5 mb-1.5 border-b border-gray-200/70 dark:border-gray-700/60 shrink-0">
@@ -6127,6 +6252,9 @@ const renderTaskCard = (task) => {
                                         <span class="text-[9px] font-bold px-1.5 py-px rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0">${detailEvents.length}</span>
                                     </div>
                                     <div class="flex items-center gap-1 shrink-0">
+                                        <button onclick="window.openAddTaskForDate('${detailKey}')" class="w-6 h-6 flex items-center justify-center rounded-md text-[10px] text-gray-500 dark:text-gray-400 hover:bg-blue-500/15 hover:text-blue-500 transition" title="Add Task for This Day">
+                                            <i class="fa-solid fa-plus"></i>
+                                        </button>
                                         <button onclick="window.toggleOverviewDayFilter()" class="w-6 h-6 flex items-center justify-center rounded-md text-[10px] transition ${isFiltering ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'}" title="${isFiltering ? 'Clear Task Filter' : 'Filter Bottom Task List to This Day'}">
                                             <i class="fa-solid fa-filter"></i>
                                         </button>
@@ -6217,7 +6345,14 @@ const renderTaskCard = (task) => {
                     if (selectedTasks.size === 0 && draggedId) {
                         selectedTasks.add(draggedId);
                     }
-                    window.bulkAction('specific', dayEl.dataset.date);
+                    const targetDate = dayEl.dataset.date;
+                    if (!targetDate || selectedTasks.size === 0) return;
+
+                    if (localStorage.getItem('google_token')) {
+                        window.openOverviewDropActionModal(Array.from(selectedTasks), targetDate);
+                    } else {
+                        window.bulkAction('specific', targetDate);
+                    }
                 });
             }
         };
@@ -8331,6 +8466,172 @@ window.renderSidePaneChecklist = (task) => {
             }, 50);
         };
 
+        window.openAddTaskForDate = (dateString) => {
+            window.openAddTaskModal();
+            setTimeout(() => {
+                document.getElementById('modal-allday-input').checked = true;
+                document.getElementById('modal-due-date').value = `${dateString}T09:00`;
+                document.getElementById('modal-title-input').focus();
+            }, 50);
+        };
+
+        window.openOverviewDropActionModal = (taskIds, targetDate) => {
+            const existing = document.getElementById('overview-drop-modal');
+            if (existing) existing.remove();
+
+            const tasks = taskIds.map(id => taskCache.find(t => t.id === id)).filter(Boolean);
+            if (tasks.length === 0) return;
+
+            const titleText = tasks.length === 1 ? escapeHtml(tasks[0].title) : `${tasks.length} selected tasks`;
+            const dateLabel = new Date(targetDate + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+            const cals = (window.availableGoogleCalendars && window.availableGoogleCalendars.length > 0)
+                ? window.availableGoogleCalendars
+                : [{ id: 'primary', summary: 'Primary Calendar', primary: true }];
+            const defaultCal = cals.find(c => c.primary) || cals[0];
+            const calOptionsHtml = cals.map(c =>
+                `<option value="${escapeHtml(c.id)}" ${c.id === defaultCal.id ? 'selected' : ''}>${escapeHtml(c.summary || c.id)}</option>`
+            ).join('');
+
+            const nextHour = new Date();
+            nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);
+            const defaultTime = `${String(nextHour.getHours()).padStart(2, '0')}:00`;
+
+            const modal = document.createElement('div');
+            modal.id = 'overview-drop-modal';
+            modal.className = 'fixed inset-0 z-[100050] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4';
+            modal.innerHTML = `
+                <div class="bg-[var(--card)] border border-gray-200 dark:border-gray-700 rounded-2xl shadow-2xl w-full max-w-sm p-4 space-y-3">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-blue-500">Schedule on ${dateLabel}</div>
+                            <h3 class="text-sm font-bold text-gray-900 dark:text-white truncate mt-0.5">${titleText}</h3>
+                        </div>
+                        <button type="button" id="odm-close" class="w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                    <button type="button" id="odm-due-only" class="w-full py-2 px-3 rounded-xl border border-gray-200 dark:border-gray-700 hover:border-blue-500 hover:bg-blue-500/10 text-left flex items-center justify-between transition">
+                        <span class="text-xs font-bold text-gray-800 dark:text-gray-100"><i class="fa-regular fa-calendar-check text-blue-500 mr-2"></i>Set Task Due Date Only</span>
+                        <span class="text-[10px] font-mono text-gray-400">${targetDate}</span>
+                    </button>
+                    <div class="border-t border-gray-200 dark:border-gray-700/80 pt-3 space-y-2.5">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
+                            <i class="fa-brands fa-google text-red-500"></i>Time-Block to Google Calendar
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-semibold text-gray-500 dark:text-gray-400 mb-1">Calendar</label>
+                            <select id="odm-cal" class="w-full bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-800 dark:text-gray-100">${calOptionsHtml}</select>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="block text-[10px] font-semibold text-gray-500 dark:text-gray-400 mb-1">Start Time</label>
+                                <input id="odm-time" type="time" value="${defaultTime}" class="w-full bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-800 dark:text-gray-100">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] font-semibold text-gray-500 dark:text-gray-400 mb-1">Duration</label>
+                                <select id="odm-dur" class="w-full bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-800 dark:text-gray-100">
+                                    <option value="30">30 min</option>
+                                    <option value="60" selected>1 hour</option>
+                                    <option value="90">1.5 hours</option>
+                                    <option value="120">2 hours</option>
+                                </select>
+                            </div>
+                        </div>
+                        <label class="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
+                            <input id="odm-sync-due" type="checkbox" checked class="rounded border-gray-400 text-blue-600">
+                            <span>Also update task due date &amp; time</span>
+                        </label>
+                        <button type="button" id="odm-timeblock" class="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition shadow-sm">
+                            <i class="fa-regular fa-clock mr-1.5"></i>Create Time-Block Event
+                        </button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+
+            const close = () => modal.remove();
+            modal.querySelector('#odm-close').onclick = close;
+            modal.addEventListener('click', (ev) => { if (ev.target === modal) close(); });
+
+            modal.querySelector('#odm-due-only').onclick = () => {
+                close();
+                window.bulkAction('specific', targetDate);
+            };
+
+            modal.querySelector('#odm-timeblock').onclick = async () => {
+                const calId = modal.querySelector('#odm-cal').value || 'primary';
+                const timeVal = modal.querySelector('#odm-time').value || '09:00';
+                const durMins = parseInt(modal.querySelector('#odm-dur').value || '60', 10);
+                const alsoSyncDue = modal.querySelector('#odm-sync-due').checked;
+                const btn = modal.querySelector('#odm-timeblock');
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Creating...';
+
+                const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+                let offsetMins = 0;
+                let createdCount = 0;
+                let got403 = false;
+
+                for (const t of tasks) {
+                    const startObj = new Date(`${targetDate}T${timeVal}:00`);
+                    startObj.setMinutes(startObj.getMinutes() + offsetMins);
+                    const endObj = new Date(startObj.getTime() + durMins * 60000);
+                    offsetMins += durMins;
+
+                    const created = await googleApi(
+                        `calendars/${encodeURIComponent(calId)}/events`,
+                        'POST',
+                        {
+                            summary: t.title,
+                            description: t.content || '',
+                            start: { dateTime: startObj.toISOString(), timeZone: tz },
+                            end: { dateTime: endObj.toISOString(), timeZone: tz }
+                        },
+                        'https://www.googleapis.com/calendar/v3/'
+                    );
+
+                    if (created && created.id) {
+                        createdCount++;
+                        taskCache.push({
+                            id: created.id,
+                            title: created.summary || t.title,
+                            content: created.description || '',
+                            projectId: calId,
+                            status: 0,
+                            priority: 0,
+                            startDate: created.start?.dateTime || startObj.toISOString(),
+                            dueDate: created.end?.dateTime || endObj.toISOString(),
+                            isAllDay: false,
+                            source: 'google_calendar',
+                            kind: 'google_calendar',
+                            calendarId: calId,
+                            location: created.location || '',
+                            htmlLink: created.htmlLink || ''
+                        });
+                    } else if (window._lastGoogleApiStatus === 403) {
+                        got403 = true;
+                        break;
+                    }
+                }
+
+                close();
+                if (got403) {
+                    showToast('Calendar write access required. Reconnect Google to enable time-blocking.', 'error', 'Reconnect', () => window.connectGoogle());
+                    return;
+                }
+                if (alsoSyncDue && createdCount > 0) {
+                    await window.bulkAction('specific', `${targetDate}T${timeVal}:00`);
+                } else {
+                    selectedTasks.clear();
+                    updateBulkBar();
+                    render();
+                }
+                if (createdCount > 0 && typeof showToast === 'function') {
+                    showToast(`Time-blocked ${createdCount} event${createdCount > 1 ? 's' : ''} to Google Calendar`, 'success');
+                }
+            };
+        };
+
         window.deleteProject = (id) => {
     // HARD GUARD: Never allow the Inbox to be deleted
     if (id === 'inbox' || id === window.getInboxId()) {
@@ -9328,9 +9629,9 @@ document.addEventListener('keydown', (e) => {
         <span class="text-[10px] font-semibold tracking-wide pointer-events-none">Inbox</span>
     </button>
     
-    <button type="button" onclick="window.location.hash = '#classic/today'" id="mob-nav-today" class="mobile-nav-item" aria-label="Today">
-        <i class="fa-solid fa-calendar-day text-xl mb-0.5 pointer-events-none"></i>
-        <span class="text-[10px] font-semibold tracking-wide pointer-events-none">Today</span>
+    <button type="button" onclick="window.location.hash = '#overview/all'" id="mob-nav-overview" class="mobile-nav-item" aria-label="Overview">
+        <i class="fa-solid fa-table-columns text-xl mb-0.5 pointer-events-none"></i>
+        <span class="text-[10px] font-semibold tracking-wide pointer-events-none">Overview</span>
     </button>
     
     <div class="relative w-16 h-full flex justify-center">

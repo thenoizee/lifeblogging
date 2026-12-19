@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.11.0-alpha",
+    date: "2026-12-19",
+    changes: [
+        "In TaskTrackr (Overview Today Styling, Quick-Add, Earlier Events & GCal Time-Blocking): Visually differentiated Today from the selected date in Overview week and month views (.overview-cal-day.today warm amber tint, 3px top accent bar, amber day badge, and TODAY label vs. .overview-cal-day.selected-day blue selection ring); expanded calendarPipeline timeMin to the 1st of the previous month so earlier events in the current week/month remain visible; added a quick-add + button (openAddTaskForDate()) in .overview-day-panel pre-filled with the selected day; and added the calendar.events OAuth scope in connectGoogle() alongside openOverviewDropActionModal() so dragging tasks onto Overview calendar days offers either setting the due date or creating a time-blocked Google Calendar event.",
+        "In TaskTrackr (Firebase Calendar Sync, Synced Calendars UI & Mobile Performance): Synced selected Google Calendars (enabledGcals) to Firestore (users/{uid}/settings/tasktrackr) via saveSettingsToFirebase() and applySettingsToState(), added 'overview' to full-view filter normalization, and removed a duplicate window.updateFilter that skipped Firebase persistence; fixed openConnectionsModal() so Google Calendars populate directly inside #modal-cals-container under Synced Calendars instead of being moved to the bottom of #connections-modal; added a QuotaExceededError fallback in saveTaskCacheToStorage() to preserve local tasks; improved mobile tab-switching performance by destroying window.activeSortables before DOM clears, memoizing renderProjectSidebar() and filter dropdowns in renderApp(), removing redundant setTimeout nesting in setView(), and adding touchStartThreshold: 5 to getSortableOptions(); and updated mobile Overview (< 768px) to use Week/Day views with inline day actions and added Overview (#mob-nav-overview) to #custom-mobile-nav plus a full Views grid in the mobile Menu sidebar."
+    ]
+},
+    {
     version: "v18.10.0-alpha",
     date: "2026-12-17",
     changes: [
