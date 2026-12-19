@@ -266,9 +266,6 @@ input[type=range]::-moz-range-thumb {
         .mobile-nav-link.active { color: var(--primary); }
         .mobile-nav-link i { font-size: 1.25rem; }
     </style>
-    <script>);
-        }
-    </script>
 </head>
 <body class="antialiased flex flex-col min-h-screen">
     <div id="app-loader" class="app-loader-overlay">
@@ -494,6 +491,284 @@ const PLACEHOLDER_IMG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000
     let currentUser = null;
     let globalHistoryListener = null;
     window.globalHistoryCache = [];
+
+    /**
+     * Persist a slimmed, capped copy of watch history to localStorage for instant cold-boot
+     * without hitting QuotaExceededError or blocking the main thread with huge JSON payloads.
+     */
+    window.persistSlimHistoryCache = function(uid, historyArr, maxItems = 300) {
+        if (!uid || !Array.isArray(historyArr)) return false;
+        const key = `vidtrackr_full_history_${uid}`;
+        const slimMedia = (m) => {
+            if (!m || typeof m !== 'object') return m;
+            const out = {};
+            const keep = ['id', 'ids', 'title', 'name', 'year', 'runtime', 'poster_path', 'backdrop_path', 'still_path', 'season', 'number', 'media_type', 'type', 'first_aired', 'release_date'];
+            for (const k of keep) {
+                if (m[k] !== undefined) out[k] = m[k];
+            }
+            if (m.show && typeof m.show === 'object') out.show = slimMedia(m.show);
+            if (m.movie && typeof m.movie === 'object') out.movie = slimMedia(m.movie);
+            if (m.episode && typeof m.episode === 'object') out.episode = slimMedia(m.episode);
+            return out;
+        };
+        const slimList = historyArr.slice(0, maxItems).map(item => {
+            if (!item || typeof item !== 'object') return item;
+            const copy = { ...item };
+            if (copy.media) copy.media = slimMedia(copy.media);
+            if (copy.show) copy.show = slimMedia(copy.show);
+            if (copy.movie) copy.movie = slimMedia(copy.movie);
+            if (copy.episode) copy.episode = slimMedia(copy.episode);
+            return copy;
+        });
+        try {
+            localStorage.setItem(key, JSON.stringify(slimList));
+            return true;
+        } catch (e) {
+            try {
+                localStorage.setItem(key, JSON.stringify(slimList.slice(0, 100)));
+                return true;
+            } catch (e2) {
+                console.warn('History cache skipped due to localStorage quota.', e2);
+                return false;
+            }
+        }
+    };
+
+    /**
+     * Bounded IndexedDB LRU cache for TMDB image/runtime metadata (vt_img_*),
+     * keeping an in-memory Map mirror for 0ms lookups and evicting oldest entries past MAX_ENTRIES.
+     */
+    window.vtImageCache = (() => {
+        const DB_NAME = 'vidtrackr_img_cache_v1';
+        const STORE_NAME = 'images';
+        const MAX_ENTRIES = 1000;
+        const mem = new Map();
+        let dbPromise = null;
+        let warmPromise = null;
+
+        const openDB = () => {
+            if (dbPromise) return dbPromise;
+            if (!('indexedDB' in window)) return Promise.resolve(null);
+            dbPromise = new Promise((resolve) => {
+                try {
+                    const req = indexedDB.open(DB_NAME, 1);
+                    req.onupgradeneeded = () => {
+                        const dbInst = req.result;
+                        if (!dbInst.objectStoreNames.contains(STORE_NAME)) {
+                            const store = dbInst.createObjectStore(STORE_NAME, { keyPath: 'key' });
+                            store.createIndex('lastAccessed', 'lastAccessed', { unique: false });
+                        }
+                    };
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => resolve(null);
+                } catch (e) { resolve(null); }
+            });
+            return dbPromise;
+        };
+
+        const ready = () => {
+            if (warmPromise) return warmPromise;
+            warmPromise = openDB().then((dbInst) => {
+                if (!dbInst) return;
+                return new Promise((resolve) => {
+                    try {
+                        const tx = dbInst.transaction(STORE_NAME, 'readonly');
+                        const req = tx.objectStore(STORE_NAME).getAll();
+                        req.onsuccess = () => {
+                            const rows = req.result || [];
+                            rows.sort((a, b) => (a.lastAccessed || 0) - (b.lastAccessed || 0));
+                            for (const r of rows) mem.set(r.key, r.data);
+                            resolve();
+                        };
+                        req.onerror = () => resolve();
+                    } catch (e) { resolve(); }
+                });
+            });
+            return warmPromise;
+        };
+
+        const evictIfNeeded = async (dbInst) => {
+            if (mem.size <= MAX_ENTRIES) return;
+            const excess = mem.size - MAX_ENTRIES;
+            const keysToDrop = [];
+            for (const k of mem.keys()) {
+                keysToDrop.push(k);
+                if (keysToDrop.length >= excess) break;
+            }
+            keysToDrop.forEach(k => mem.delete(k));
+            if (!dbInst) return;
+            try {
+                const tx = dbInst.transaction(STORE_NAME, 'readwrite');
+                const store = tx.objectStore(STORE_NAME);
+                keysToDrop.forEach(k => store.delete(k));
+            } catch (e) {}
+        };
+
+        const getSync = (key) => {
+            if (mem.has(key)) {
+                const val = mem.get(key);
+                // Refresh LRU order in Map
+                mem.delete(key);
+                mem.set(key, val);
+                return val;
+            }
+            // Migrate any legacy localStorage entry seamlessly
+            try {
+                const raw = localStorage.getItem(key);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    localStorage.removeItem(key);
+                    set(key, parsed);
+                    return parsed;
+                }
+            } catch (e) {}
+            return null;
+        };
+
+        const set = async (key, data) => {
+            if (!key || !data) return;
+            if (mem.has(key)) mem.delete(key);
+            mem.set(key, data);
+            const dbInst = await openDB();
+            if (!dbInst) {
+                try { localStorage.setItem(key, JSON.stringify(data)); } catch (e) {}
+                return;
+            }
+            try {
+                const tx = dbInst.transaction(STORE_NAME, 'readwrite');
+                tx.objectStore(STORE_NAME).put({ key, data, lastAccessed: Date.now() });
+            } catch (e) {}
+            evictIfNeeded(dbInst);
+        };
+
+        return { ready, getSync, set };
+    })();
+
+    /**
+     * Stamp users/{uid}/meta/sync so other tabs/devices know when history changed
+     * without scanning the full history collection.
+     */
+    window.touchHistorySyncMeta = function(uid) {
+        if (!uid) return;
+        const ts = new Date().toISOString();
+        try { localStorage.setItem(`vidtrackr_sync_ts_${uid}`, ts); } catch (e) {}
+        setDoc(doc(db, `users/${uid}/meta`, 'sync'), { historyUpdatedAt: ts }, { merge: true }).catch(() => {});
+    };
+
+    /**
+     * Trakt-style delta sync: reads 1 tiny meta/sync doc; if unchanged, returns RAM cache with 0 history reads.
+     * If changed and we already have history in RAM, fetches only docs with watchedAt > newestWatchedAt.
+     */
+    window.fetchDeltaHistory = async function(uid) {
+        if (!uid) return [];
+        const histTimeKey = `vidtrackr_full_history_${uid}_time`;
+        const syncTsKey = `vidtrackr_sync_ts_${uid}`;
+        const localSyncTs = localStorage.getItem(syncTsKey) || '';
+        let mem = Array.isArray(window.fullHistoryMemoryCache) ? window.fullHistoryMemoryCache : [];
+
+        let remoteSyncTs = '';
+        try {
+            const metaSnap = await getDoc(doc(db, `users/${uid}/meta`, 'sync'));
+            if (metaSnap.exists()) remoteSyncTs = metaSnap.data().historyUpdatedAt || '';
+        } catch (e) {}
+
+        if (mem.length > 0 && remoteSyncTs && remoteSyncTs === localSyncTs) {
+            return mem;
+        }
+
+        if (mem.length > 0) {
+            const newestWatchedAt = mem.reduce((max, h) => {
+                const w = h?.watchedAt || '';
+                return w > max ? w : max;
+            }, '');
+            if (newestWatchedAt) {
+                try {
+                    const deltaQ = query(
+                        collection(db, `users/${uid}/history`),
+                        where('watchedAt', '>', newestWatchedAt),
+                        orderBy('watchedAt', 'desc')
+                    );
+                    const deltaSnap = await getDocs(deltaQ);
+                    if (!deltaSnap.empty) {
+                        const existingIds = new Set(mem.map(h => h._docId).filter(Boolean));
+                        const additions = [];
+                        deltaSnap.forEach(d => {
+                            if (!existingIds.has(d.id)) additions.push({ ...d.data(), _docId: d.id });
+                        });
+                        if (additions.length > 0) {
+                            mem = [...additions, ...mem].slice(0, 2500);
+                            window.fullHistoryMemoryCache = mem;
+                            window.persistSlimHistoryCache(uid, mem);
+                        }
+                    }
+                    if (remoteSyncTs) try { localStorage.setItem(syncTsKey, remoteSyncTs); } catch (e) {}
+                    try { localStorage.setItem(histTimeKey, Date.now().toString()); } catch (e) {}
+                    return mem;
+                } catch (e) {}
+            }
+        }
+
+        // Cold boot fallback when no local history exists yet
+        const fullQ = query(collection(db, `users/${uid}/history`), orderBy('watchedAt', 'desc'), limit(2500));
+        const snapshot = await getDocs(fullQ);
+        const fresh = [];
+        snapshot.forEach(d => fresh.push({ ...d.data(), _docId: d.id }));
+        window.fullHistoryMemoryCache = fresh;
+        if (window.persistSlimHistoryCache(uid, fresh)) {
+            try { localStorage.setItem(histTimeKey, Date.now().toString()); } catch (e) {}
+        }
+        if (remoteSyncTs) try { localStorage.setItem(syncTsKey, remoteSyncTs); } catch (e) {}
+        return fresh;
+    };
+
+    /**
+     * Incrementally update precomputed watch stats in users/{uid}/meta/stats on watch/delete.
+     */
+    window.updatePrecomputedStats = function(uid, itemType, media, watchedAt, deltaSign = 1) {
+        if (!uid || !media || (itemType !== 'movie' && itemType !== 'episode')) return;
+        let runtime = parseInt(media.runtime) || 0;
+        if (runtime === 0) {
+            runtime = itemType === 'episode' ? (parseInt(media.show?.runtime) || 45) : (parseInt(media.movie?.runtime) || 100);
+        }
+        const updates = { updatedAt: new Date().toISOString() };
+        if (itemType === 'movie') {
+            updates.movies = { watched: increment(deltaSign), minutes: increment(deltaSign * runtime) };
+        } else {
+            updates.episodes = { watched: increment(deltaSign), minutes: increment(deltaSign * runtime) };
+        }
+        const dDate = new Date(watchedAt || Date.now());
+        if (!isNaN(dDate)) {
+            updates.daysOfWeek = { [dDate.getDay()]: increment(deltaSign) };
+        }
+        const yearStr = media.year || media.release_date || media.first_air_date;
+        const parsedYear = parseInt(yearStr ? String(yearStr).substring(0, 4) : 0);
+        if (parsedYear && parsedYear >= 1900 && parsedYear <= new Date().getFullYear() + 5) {
+            const decade = Math.floor(parsedYear / 10) * 10;
+            updates.decadeCounts = { [`${decade}s`]: increment(deltaSign) };
+        }
+        setDoc(doc(db, `users/${uid}/meta`, 'stats'), updates, { merge: true }).catch(() => {});
+    };
+
+    /**
+     * Reconcile users/{uid}/meta/stats from computed history totals when needed.
+     */
+    window.syncPrecomputedStatsDoc = function(uid, stats, daysOfWeek, decadeCounts) {
+        if (!uid || !stats) return;
+        const sig = `${stats.movies.watched}:${stats.movies.minutes}:${stats.episodes.watched}:${stats.episodes.minutes}`;
+        const sigKey = `vidtrackr_stats_sig_${uid}`;
+        if (localStorage.getItem(sigKey) === sig) return;
+        const dowObj = {};
+        daysOfWeek.forEach((v, idx) => { dowObj[idx] = v; });
+        setDoc(doc(db, `users/${uid}/meta`, 'stats'), {
+            movies: { watched: stats.movies.watched, minutes: stats.movies.minutes },
+            episodes: { watched: stats.episodes.watched, minutes: stats.episodes.minutes },
+            daysOfWeek: dowObj,
+            decadeCounts,
+            updatedAt: new Date().toISOString()
+        }, { merge: true }).then(() => {
+            try { localStorage.setItem(sigKey, sig); } catch (e) {}
+        }).catch(() => {});
+    };
     let traktAccessToken = localStorage.getItem('trakt_token');
     let currentModalItem = null;
     let selectedDate = new Date().toISOString();
@@ -798,6 +1073,7 @@ if (headerRight) {
         // --- LIVE TMDB HYDRATION LAYER (V2: Cached & 1-by-1 Callbacks) ---
         window.enrichTMDBImages = async (itemsArray, onProgress = null) => {
             if (!itemsArray || itemsArray.length === 0) return;
+            await window.vtImageCache.ready();
             
             const toFetch = [];
 
@@ -823,12 +1099,11 @@ if (headerRight) {
                 
                 if (!tmdbId && !traktId) continue; 
 
-                // Check localStorage Cache
+                // Check IndexedDB LRU Cache (with seamless legacy localStorage migration)
                 const cacheKey = `vt_img_${type}_${tmdbId || traktId}`;
-                const cached = localStorage.getItem(cacheKey);
-                if (cached) {
+                const parsed = window.vtImageCache.getSync(cacheKey);
+                if (parsed) {
                     try {
-                        const parsed = JSON.parse(cached);
                         let cacheValid = true;
                         if (needsImages && !(parsed.poster_path || parsed.backdrop_path || parsed.still_path)) cacheValid = false;
                         if (needsRuntime && parsed.runtime === undefined) cacheValid = false;
@@ -941,8 +1216,8 @@ if (headerRight) {
                             }
                         }
 
-                        // Save to local cache
-                        localStorage.setItem(cacheKey, JSON.stringify(cacheData));
+                        // Save to bounded IndexedDB LRU cache
+                        window.vtImageCache.set(cacheKey, cacheData);
 
                         // Fire real-time callback the moment THIS single item is done
                         if (onProgress) onProgress(item.id || data.ids?.trakt, data, item);
@@ -1463,6 +1738,10 @@ if (headerRight) {
                     if (docSnap.exists()) deletedItemData = docSnap.data();
                     
                     await deleteDoc(docRef);
+                    window.touchHistorySyncMeta(currentUser.uid);
+                    if (deletedItemData && deletedItemData.media) {
+                        window.updatePrecomputedStats(currentUser.uid, deletedItemData.type || type, deletedItemData.media, deletedItemData.watchedAt || deletedItemData.loggedAt, -1);
+                    }
                 }
 
                 // 2. Delete from Trakt (If connected and we have a specific Trakt history ID)
@@ -1539,7 +1818,7 @@ if (headerRight) {
                     if (cachedHist) {
                         let histArr = JSON.parse(cachedHist);
                         histArr = histArr.filter(h => String(h._docId || '') !== targetDocId);
-                        localStorage.setItem(histCacheKey, JSON.stringify(histArr));
+                        window.persistSlimHistoryCache(currentUser.uid, histArr);
                     }
                 } catch(e) { console.warn("Failed to update history cache locally", e); }
                 
@@ -2166,7 +2445,7 @@ if (headerRight) {
 
 
 
-        function getImage(item, typeOverride = null, preferLandscape = false) {
+        function getImage(item, typeOverride = null, preferLandscape = false, highRes = false) {
             const type = typeOverride || item.type || item.media_type;
             let data = item.media || ((type && item[type]) ? item[type] : item);
             
@@ -2188,14 +2467,14 @@ if (headerRight) {
             };
 
             let url = null;
+            const isMobile = window.innerWidth <= 768;
+            // Use compact thumbnails for cards/grids to minimize image cache size & bandwidth; reserve larger presets for detail hero views.
+            const landRes = highRes ? (isMobile ? 'w500' : 'w780') : (isMobile ? 'w300' : 'w500');
+            const portRes = highRes ? (isMobile ? 'w342' : 'w500') : (isMobile ? 'w185' : 'w342');
             
             // --- 1. TMDB IMAGE LOGIC ---
             if (primaryDataSource === 'tmdb' || data.poster_path || data.backdrop_path || data.still_path || data.profile_path || (data.images && data.images.backdrops)) {
                 const tmdbBaseUrl = 'https://image.tmdb.org/t/p/';
-                // PERFORMANCE FIX: Dynamically shrink image resolution on low RAM or smaller screens (mobile/iPad) to save memory
-                const isMobile = window.innerWidth <= 768;
-                const landRes = isMobile ? 'w500' : 'w780';
-                const portRes = isMobile ? 'w342' : 'w500';
                 
                 if (window.VIDTRACKR_DEBUG) console.debug(`[Debug] Requesting TMDB images at landscape: ${landRes}, portrait: ${portRes}`);
 
@@ -2245,11 +2524,11 @@ if (headerRight) {
             // If it is an episode and absolutely no image exists, steal the poster/backdrop from the parent show
             if (!url && type === 'episode' && item.show) {
                 if (preferLandscape) {
-                    if (item.show.backdrop_path) url = `https://image.tmdb.org/t/p/w780${item.show.backdrop_path}`;
+                    if (item.show.backdrop_path) url = `https://image.tmdb.org/t/p/${landRes}${item.show.backdrop_path}`;
                     else if (item.show.images) url = extract(item.show.images.fanart?.medium) || extract(item.show.images.fanart?.full);
                 }
                 if (!url) {
-                    if (item.show.poster_path) url = `https://image.tmdb.org/t/p/w500${item.show.poster_path}`;
+                    if (item.show.poster_path) url = `https://image.tmdb.org/t/p/${portRes}${item.show.poster_path}`;
                     else if (item.show.images) url = extract(item.show.images.poster?.medium) || extract(item.show.images.poster?.full);
                 }
             }
@@ -4551,17 +4830,17 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                 <div class="${fadeClass} ${mtClass} max-w-6xl mx-auto relative z-10">`;
 
                 if (isEpisode) {
-                    let bgImg = getImage(item, 'episode', true); 
+                    let bgImg = getImage(item, 'episode', true, true); 
                     // Only call Trakt proxy for fallback images if Trakt is the primary data source; in TMDB mode fall back to the parent show's backdrop
                     if ((bgImg.includes('placehold.co') || !bgImg) && showInfo) {
                         if (primaryDataSource === 'trakt') {
                             try {
                                 const freshEp = await fetchDirect(`/shows/${showInfo.ids.trakt}/seasons/${item.season}/episodes/${item.number}?extended=images`);
-                                const freshImg = getImage(freshEp, 'episode', true);
+                                const freshImg = getImage(freshEp, 'episode', true, true);
                                 if (freshImg && !freshImg.includes('placehold.co')) bgImg = freshImg;
                             } catch(e) {}
                         } else {
-                            bgImg = getImage(showInfo, 'show', true);
+                            bgImg = getImage(showInfo, 'show', true, true);
                         }
                     }
 
@@ -4721,7 +5000,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
 
                 } else {
                     // MOVIE / SHOW HTML
-                    const img = getImage(item, null, false); 
+                    const img = getImage(item, null, false, true); 
                     
                     // Construct structural layout
                     html += `
@@ -5222,7 +5501,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                         const q = query(collection(db, `users/${currentUser.uid}/history`), orderBy("watchedAt", "desc"), limit(1500));
                                         const snap = await getDocs(q);
                                         snap.forEach(doc => fullHist.push(doc.data()));
-                                        localStorage.setItem(histCacheKey, JSON.stringify(fullHist));
+                                        window.persistSlimHistoryCache(currentUser.uid, fullHist);
                                         localStorage.setItem(`${histCacheKey}_time`, Date.now().toString());
                                     }
                                     const tmdbShowId = item.ids?.tmdb || id;
@@ -6992,6 +7271,8 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                 window.scrollTo({ top: 0, behavior: 'smooth' });
                 
                 // Reset classes
+                
+                // Reset classes
                 ['tab-wl', 'tab-local', 'tab-collections', 'tab-lists', 'tab-notes', 'tab-comments', 'tab-favorites'].forEach(id => {
                     const el = document.getElementById(id);
                     if (el) el.className = "px-4 py-2 rounded-md text-xs md:text-sm font-bold transition whitespace-nowrap text-gray-400 hover:text-white";
@@ -7626,33 +7907,8 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                 let watchedMovies = [];
                 let showProgressData = [];
 
-                // 1. Fetch History from Firebase to calculate accurate local stats (with safe caching)
-                let localHistory = [];
-                const histCacheKey = `vidtrackr_full_history_${currentUser.uid}`;
-                const histTimeKey = `${histCacheKey}_time`;
-                const now = Date.now();
-                
-                const lastHistoryFetchTime = parseInt(localStorage.getItem(histTimeKey) || '0');
-                
-                // McMaster Fix: 0ms RAM lookup
-                if (window.fullHistoryMemoryCache && window.fullHistoryMemoryCache.length > 0 && (now - lastHistoryFetchTime < 120000)) {
-                    localHistory = window.fullHistoryMemoryCache;
-                }
-                
-                // If cache is missing or expired, fetch fresh history from Firebase
-                if (!localHistory.length) {
-                    const q = query(collection(db, `users/${currentUser.uid}/history`), orderBy("watchedAt", "desc"), limit(2500));
-                    const snapshot = await getDocs(q);
-                    snapshot.forEach(doc => localHistory.push(doc.data()));
-                    
-                    try {
-                        localStorage.setItem(histCacheKey, JSON.stringify(localHistory));
-                        localStorage.setItem(histTimeKey, now.toString());
-                    } catch(e) { 
-                        // Safely handle quota limits on devices with large libraries
-                        console.warn("Storage quota reached; continuing without local cache.", e); 
-                    }
-                }
+                // 1. Fetch History via Trakt-style Delta Sync (0 reads if meta/sync unchanged; delta-only if new items exist)
+                const localHistory = await window.fetchDeltaHistory(currentUser.uid);
 
                 // Removed blocking window.enrichTMDBImages(localHistory) to massively speed up progress page loading.
                 // It was trying to fetch TMDB data for every single history item before loading the page.
@@ -7702,6 +7958,10 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                         }
                     }
                 });
+
+                if (localHistory.length > 0) {
+                    window.syncPrecomputedStatsDoc(currentUser.uid, stats, daysOfWeek, decadeCounts);
+                }
 
                 // Trakt Fallback (if Firebase is completely empty but they connected Trakt)
                 if (localHistory.length === 0 && traktAccessToken) {
@@ -8207,6 +8467,10 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                 // to automatically upsert data. This prevents duplicate entries while completely 
                 // eliminating the need for an expensive getDoc() read operation before writing!
                 const writePromises = [setDoc(docRef, payload, { merge: true })];
+                if (!isImport) {
+                    window.touchHistorySyncMeta(currentUser.uid);
+                    window.updatePrecomputedStats(currentUser.uid, type, item, date, 1);
+                }
                 
                 // Smartly update the local full history cache to prevent aggressive invalidations
                 const resolvedDocId = docId || docRef.id;
@@ -8222,9 +8486,9 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                         
                         // Defer the heavy stringify/write to idle time to save the state
                         if ('requestIdleCallback' in window) {
-                            requestIdleCallback(() => localStorage.setItem(histCacheKey, JSON.stringify(window.fullHistoryMemoryCache)));
+                            requestIdleCallback(() => window.persistSlimHistoryCache(currentUser.uid, window.fullHistoryMemoryCache));
                         } else {
-                            setTimeout(() => localStorage.setItem(histCacheKey, JSON.stringify(window.fullHistoryMemoryCache)), 200);
+                            setTimeout(() => window.persistSlimHistoryCache(currentUser.uid, window.fullHistoryMemoryCache), 200);
                         }
                     }
                 } catch(e) { console.warn("Failed to update history cache locally", e); }
@@ -9437,13 +9701,7 @@ modalContent.addEventListener('touchend', () => {
                             }
 
                             const persistCache = () => {
-                                try {
-                                    localStorage.setItem(`vidtrackr_full_history_${currentUser.uid}`, JSON.stringify(window.fullHistoryMemoryCache));
-                                } catch(e) {
-                                    try {
-                                        localStorage.setItem(`vidtrackr_full_history_${currentUser.uid}`, JSON.stringify(window.globalHistoryCache));
-                                    } catch(e2) { console.warn("Quota exceeded on snapshot sync"); }
-                                }
+                                window.persistSlimHistoryCache(currentUser.uid, window.fullHistoryMemoryCache);
                             };
                             if ('requestIdleCallback' in window) requestIdleCallback(persistCache);
                             else setTimeout(persistCache, 250);

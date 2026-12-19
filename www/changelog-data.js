@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.12.0-alpha",
+    date: "2026-12-19",
+    changes: [
+        "In VidTrackr (Caching, Delta Syncing, Image Sizing & Precomputed Stats): Downsized TMDB card/grid thumbnails in getImage() (w185/w300 on mobile, w342/w500 on desktop, including episode-to-show fallbacks) while preserving high-res presets (highRes = true) for detail hero views; added window.persistSlimHistoryCache() to strip heavy unused metadata fields and cap the cold-boot localStorage history snapshot (vidtrackr_full_history_{uid}) to 300 entries with QuotaExceededError fallbacks; replaced localStorage vt_img_* writes with a bounded 1,000-entry IndexedDB LRU cache (window.vtImageCache) with an in-memory Map mirror and automatic legacy migration; added Trakt-style delta syncing (window.fetchDeltaHistory(), window.touchHistorySyncMeta()) via users/{uid}/meta/sync so Progress/Stats skips full-history reads when unchanged or queries only watchedAt > newestWatchedAt; added incremental precomputed watch stats (window.updatePrecomputedStats(), window.syncPrecomputedStatsDoc()) in users/{uid}/meta/stats; and removed a broken <script> stub and restored the truncated window.switchLib() / renderFavorites() block in www/vidtrackr/index.html."
+    ]
+},
+    {
     version: "v18.11.0-alpha",
     date: "2026-12-19",
     changes: [
