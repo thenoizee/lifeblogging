@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.14.0-alpha",
+    date: "2026-12-19",
+    changes: [
+        "In MoneyManagr (Platform Funds Table, Live Refresh Timestamps & Cash Drag Alerts): Fixed the unclosed group-header containers in renderFunds(), wrapped each pot table in overflow-x-auto with tabular-nums alignment, and added per-pot Current/mo totals and DD counts (X/Y DD); updated computeFundWasteMetrics() and renderFunds() to flag funds whose order is under the live unit price (100% idle -> Cash with exact shortfall for 1 unit) or carrying high cash excess (>= 20% or >= 25% of unit price) with row highlights, badges, and a #funds-grand-alerts summary pill; and updated Live Price cells and #fund-modal to display the actual refresh date/time (formatLivePriceTimestamp()) instead of a generic Live label.",
+        "In MoneyManagr (Audit-Derived Previous/mo, Inline Audit Editing & Live DB Sync): Updated getFundPreviousMonthly() so Prev/mo automatically pulls the most recent monthly change (from value) from that fund's audit log unless explicitly overridden in #fund-modal (prevMonthlyManual, with a Use Audit clear button); added #audit-edit-modal (openAuditEditModal(), saveAuditEdit(), deleteAuditLog()) to add, edit, or delete audit entries from both the main Full Audit Trail (#audit-modal) and the new Fund Audit History section inside #fund-modal (renderFundAuditList()) plus quick history buttons on each fund row; and added an 'Apply -> to values to live database record' option (resolveAuditTargetRecord(), coerceAuditFieldValue()) so editing an audit entry can push field updates straight to the matched Firestore fund, pot, holding, or goal.",
+        "In MoneyManagr & Quote Proxy (Ticker API Lookup & Sankey Sorting): Updated fetchYahooChartMeta(), fetchYahooFundExtras(), resolveQuote(), and fetchFtTearsheetQuote() in functions/index.js to return instrumentType, longName, ocfPct (ongoing charge / expense ratio %), and cross-resolved ISIN <-> exchange ticker symbols; added a Confirm API Details preview modal (#ticker-lookup-modal, inferFundMetadataFromQuote(), applyTickerLookupDetails()) triggered from #fund-ticker / #fund-fetch-price-btn so entering a ticker or ISIN lets you review and selectively apply Fund Name, Live Unit Price, Exchange Ticker, ISIN (#fund-isin), OCF % (#fund-ocf), Instrument Type, Asset Class, and Fractional/Whole rules (with ISIN and OCF % badges displayed in renderFunds()); and updated renderSalarySankey() so income sources, categories, pots, and per-pot leaf items (funds, transfers, remaining cash/spend) are all sub-sorted biggest to smallest without ribbon crossings."
+    ]
+},
+    {
     version: "v18.13.0-alpha",
     date: "2026-12-19",
     changes: [

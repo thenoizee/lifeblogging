@@ -1139,6 +1139,8 @@ async function fetchYahooChartMeta(symbol) {
   return {
     symbol: meta.symbol || symbol,
     shortName: meta.shortName || meta.longName || symbol,
+    longName: meta.longName || meta.shortName || "",
+    instrumentType: meta.instrumentType || "",
     price,
     currency,
     exchangeName: meta.exchangeName || "",
@@ -1147,6 +1149,101 @@ async function fetchYahooChartMeta(symbol) {
 }
 
 const ISIN_REGEX = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
+
+let cachedYahooAuth = { cookie: "", crumb: "", fetchedAt: 0 };
+
+async function getYahooCrumbAuth() {
+  if (cachedYahooAuth.crumb && Date.now() - cachedYahooAuth.fetchedAt < 30 * 60 * 1000) {
+    return cachedYahooAuth;
+  }
+  const cookieResp = await axios.get("https://fc.yahoo.com", {
+    headers: YAHOO_HEADERS,
+    timeout: 4000,
+    validateStatus: () => true,
+  });
+  const setCookies = cookieResp.headers?.["set-cookie"];
+  const cookie = Array.isArray(setCookies) ? setCookies.map((c) => c.split(";")[0]).join("; ") : "";
+  if (!cookie) return { cookie: "", crumb: "" };
+  const crumbResp = await axios.get("https://query1.finance.yahoo.com/v1/test/getcrumb", {
+    headers: { ...YAHOO_HEADERS, Cookie: cookie },
+    timeout: 4000,
+  });
+  const crumb = typeof crumbResp.data === "string" ? crumbResp.data.trim() : "";
+  if (crumb) {
+    cachedYahooAuth = { cookie, crumb, fetchedAt: Date.now() };
+  }
+  return cachedYahooAuth;
+}
+
+async function fetchFtOcfFromTearsheet(sym, currencyHint = "GBP") {
+  const candidates = [];
+  if (ISIN_REGEX.test(sym)) {
+    candidates.push(`${sym}:${currencyHint || "GBP"}`);
+  } else if (sym.endsWith(".L")) {
+    const base = sym.slice(0, -2);
+    candidates.push(`${base}:LSE:${currencyHint || "GBP"}`, `${base}:LSE:GBX`, `${base}:LSE:USD`);
+  } else {
+    candidates.push(`${sym}:${currencyHint || "USD"}`);
+  }
+  for (const s of candidates) {
+    for (const kind of ["etfs", "funds"]) {
+      try {
+        const url = `https://markets.ft.com/data/${kind}/tearsheet/summary?s=${encodeURIComponent(s)}`;
+        const resp = await axios.get(url, {
+          headers: { "User-Agent": YAHOO_HEADERS["User-Agent"], Accept: "text/html,application/xhtml+xml" },
+          timeout: 5000,
+        });
+        const html = String(resp.data || "");
+        const ocfMatch = html.match(/(?:Ongoing\s*charge|OCF|TER)[\s\S]{0,160}?([\d.]+)\s*%/i);
+        const ocfPct = ocfMatch ? parseFloat(ocfMatch[1]) : null;
+        const isinMatch = html.match(/\b([A-Z]{2}[A-Z0-9]{9}\d)\b/);
+        if ((Number.isFinite(ocfPct) && ocfPct > 0 && ocfPct < 10) || isinMatch) {
+          return {
+            ocfPct: (Number.isFinite(ocfPct) && ocfPct > 0 && ocfPct < 10) ? Math.round(ocfPct * 100) / 100 : null,
+            isin: isinMatch ? isinMatch[1] : "",
+          };
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+  }
+  return {};
+}
+
+async function fetchYahooFundExtras(symbol, currencyHint = "GBP") {
+  let ocfPct = null;
+  let isin = "";
+  try {
+    const { cookie, crumb } = await getYahooCrumbAuth().catch(() => ({ cookie: "", crumb: "" }));
+    const url = `https://query1.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbol)}?modules=fundProfile,defaultKeyStatistics${crumb ? `&crumb=${encodeURIComponent(crumb)}` : ""}`;
+    const resp = await axios.get(url, {
+      headers: cookie ? { ...YAHOO_HEADERS, Cookie: cookie } : YAHOO_HEADERS,
+      timeout: 5000,
+    });
+    const result = resp.data?.quoteSummary?.result?.[0];
+    if (result) {
+      const fp = result.fundProfile || {};
+      const stats = result.defaultKeyStatistics || {};
+      const rawExp = fp.feesExpensesInvestment?.annualReportExpenseRatio?.raw
+        ?? fp.feesExpensesInvestment?.netExpRatio?.raw
+        ?? fp.feesExpensesInvestment?.grossExpRatio?.raw;
+      if (typeof rawExp === "number" && Number.isFinite(rawExp) && rawExp > 0) {
+        ocfPct = Math.round(rawExp * 10000) / 100;
+      }
+      const rawIsin = (stats.isin?.raw || stats.isin || fp.isin || "").toString().trim().toUpperCase();
+      if (ISIN_REGEX.test(rawIsin)) isin = rawIsin;
+    }
+  } catch {
+    // fall through to FT fallback
+  }
+  if (ocfPct === null || !isin) {
+    const ft = await fetchFtOcfFromTearsheet(symbol, currencyHint).catch(() => ({}));
+    if (ocfPct === null && ft.ocfPct) ocfPct = ft.ocfPct;
+    if (!isin && ft.isin) isin = ft.isin;
+  }
+  return { ocfPct, isin };
+}
 
 async function searchYahooSymbol(query, targetCurrency) {
   const url = `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}&quotesCount=6&newsCount=0`;
@@ -1184,9 +1281,14 @@ async function fetchFtTearsheetQuote(isin, currencyHint = "GBP") {
         quoteCcy = "GBP";
       }
       const titleMatch = html.match(/<h1[^>]*class="mod-tearsheet-overview__header__name[^"]*"[^>]*>([^<]+)<\/h1>/i);
+      const ocfMatch = html.match(/(?:Ongoing\s*charge|OCF|TER)[\s\S]{0,160}?([\d.]+)\s*%/i);
+      const ocfPct = ocfMatch ? parseFloat(ocfMatch[1]) : null;
       return {
         symbol: isin,
+        isin,
         shortName: titleMatch ? titleMatch[1].trim() : isin,
+        instrumentType: kind === "etfs" ? "ETF" : "MUTUALFUND",
+        ocfPct: (Number.isFinite(ocfPct) && ocfPct > 0 && ocfPct < 10) ? Math.round(ocfPct * 100) / 100 : null,
         price,
         currency: quoteCcy,
         exchangeName: "FT",
@@ -1206,13 +1308,23 @@ async function resolveQuote(sym, targetCurrency) {
     if (!data && !sym.includes(".") && !sym.includes("-") && targetCurrency === "GBP") {
       data = await fetchYahooChartMeta(`${sym}.L`).catch(() => null);
     }
-    if (data) return data;
+    if (data) {
+      const extras = await fetchYahooFundExtras(data.symbol);
+      return { ...data, ocfPct: extras.ocfPct ?? null, isin: extras.isin || "" };
+    }
   }
   // ISIN or unresolved ticker: try Yahoo Search -> Chart
   const matchedSymbol = await searchYahooSymbol(sym, targetCurrency).catch(() => null);
   if (matchedSymbol) {
     const data = await fetchYahooChartMeta(matchedSymbol).catch(() => null);
-    if (data) return data;
+    if (data) {
+      const extras = await fetchYahooFundExtras(data.symbol);
+      return {
+        ...data,
+        ocfPct: extras.ocfPct ?? null,
+        isin: isIsin ? sym : (extras.isin || ""),
+      };
+    }
   }
   // UK/Global ISIN fallback: FT Markets tearsheet (covers UK OEICs like VGL100A / GB00B41XG308)
   if (isIsin) {
