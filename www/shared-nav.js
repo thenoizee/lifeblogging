@@ -1304,7 +1304,8 @@ export class AppNavigation {
             this.updateNotificationBadge();
             this.renderNotificationsList();
             const path = window.location.pathname;
-            if (path !== '/' && path !== '/index.html' && path !== '/public/index.html' && !path.includes('callback')) {
+            const isPublicRecipeLink = path.includes('/recipemanagr') && window.location.hash.startsWith('#recipe/');
+            if (path !== '/' && path !== '/index.html' && path !== '/public/index.html' && !path.includes('callback') && !isPublicRecipeLink) {
                 window.location.href = '/';
             }
             return;

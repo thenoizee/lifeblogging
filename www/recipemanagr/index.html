@@ -193,7 +193,22 @@ select, button, input {
     touch-action: manipulation;
 }
 /* Ensure the quick action bar wraps cleanly on tablets */
-.modal-actions-wrapper</style>
+.modal-actions-wrapper {}
+body.public-standalone-mode #app-container,
+body.public-standalone-mode header,
+body.public-standalone-mode nav,
+body.public-standalone-mode #shared-mobile-nav,
+body.public-standalone-mode #shared-sidebar {
+    display: none !important;
+}
+body.public-standalone-mode #recipe-detail-modal {
+    background: #f3f4f6 !important;
+    padding: 0 !important;
+}
+html.dark body.public-standalone-mode #recipe-detail-modal {
+    background: #111827 !important;
+}
+</style>
 </head>
 <body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
     <div id="app-loader" class="app-loader-overlay">
@@ -872,7 +887,7 @@ select, button, input {
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { initializeAuth, browserLocalPersistence, onAuthStateChanged, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, addDoc, getDocs, doc, query, orderBy, serverTimestamp, updateDoc, deleteDoc, limit, writeBatch, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, collectionGroup, addDoc, getDocs, doc, query, where, orderBy, serverTimestamp, updateDoc, deleteDoc, limit, writeBatch, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         import { getStorage, ref, uploadBytesResumable, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-storage.js";
         import { AppNavigation } from '../shared-nav.js'; // Adjust path if needed
         import { initKitchenTools } from './kitchen-tools.js?v=5';
@@ -1377,7 +1392,9 @@ const searchBar = document.getElementById('main-search-bar'); // Was 'nav-search
             loadBooks();
             loadAppliances();
             if (typeof window.loadMealPlan === 'function') window.loadMealPlan();
+            if (window.location.hash.startsWith('#recipe/')) handleRouting();
         } else {
+            if (window.location.hash.startsWith('#recipe/')) handleRouting();
             signInAnonymously(auth).catch((error) => console.error(error));
         }
     });
@@ -1416,18 +1433,87 @@ manageBooksBtn.addEventListener('click', () => {
     showBooksModal();
 });
 
+const publicRecipesLookupCache = new Map();
+
+async function syncPublicRecipeMirror(recipeId, recipeData) {
+    if (!recipeId || !userId) return;
+    try {
+        const pubRef = doc(db, 'publicRecipes', recipeId);
+        if (recipeData && recipeData.isPublic) {
+            const cleanData = { ...recipeData, id: recipeId, ownerId: recipeData.ownerId || userId, isPublic: true };
+            delete cleanData._searchIndex;
+            delete cleanData._isExternalPublic;
+            await setDoc(pubRef, cleanData, { merge: true });
+        } else {
+            await deleteDoc(pubRef).catch(() => {});
+        }
+    } catch (e) {
+        console.warn('Public recipe mirror sync failed:', e);
+    }
+}
+
+async function fetchPublicRecipeById(recipeId) {
+    if (!recipeId) return null;
+    if (publicRecipesLookupCache.has(recipeId)) return publicRecipesLookupCache.get(recipeId);
+    try {
+        const snap = await getDoc(doc(db, 'publicRecipes', recipeId));
+        if (snap.exists()) {
+            const data = snap.data();
+            if (data && data.isPublic !== false) {
+                const rec = { id: snap.id, ...data, _isExternalPublic: data.ownerId ? data.ownerId !== userId : true };
+                publicRecipesLookupCache.set(recipeId, rec);
+                return rec;
+            }
+        }
+    } catch (e) {
+        console.warn('publicRecipes lookup failed:', e);
+    }
+    const fromProfileId = new URLSearchParams(window.location.search).get('profile') || '';
+    if (fromProfileId) {
+        try {
+            const profSnap = await getDoc(doc(db, 'users', fromProfileId, 'recipes', recipeId));
+            if (profSnap.exists()) {
+                const data = profSnap.data();
+                if (data && data.isPublic) {
+                    const rec = { id: profSnap.id, ...data, ownerId: fromProfileId, _isExternalPublic: fromProfileId !== userId };
+                    publicRecipesLookupCache.set(recipeId, rec);
+                    return rec;
+                }
+            }
+        } catch (e) {
+            console.warn('profile recipe lookup failed:', e);
+        }
+    }
+    try {
+        const cgQ = query(collectionGroup(db, 'recipes'), where('isPublic', '==', true));
+        const cgSnap = await getDocs(cgQ);
+        const match = cgSnap.docs.find(d => d.id === recipeId);
+        if (match) {
+            const data = match.data();
+            const ownerId = match.ref.parent?.parent?.id || '';
+            const rec = { id: match.id, ...data, ownerId, _isExternalPublic: ownerId ? ownerId !== userId : true };
+            publicRecipesLookupCache.set(recipeId, rec);
+            return rec;
+        }
+    } catch (e) {
+        console.warn('collectionGroup public recipe lookup failed:', e);
+    }
+    return null;
+}
+
 // [INSERT] Handle URL Hash changes for Deep Linking
 function handleRouting() {
     const hash = window.location.hash;
     if (hash.startsWith('#recipe/')) {
-        const recipeId = hash.replace('#recipe/', '');
-        // Check if recipes are loaded before trying to open
-        if (recipeId && recipesCache.length > 0) {
-            if (!document.getElementById('recipe-detail-modal').classList.contains('flex')) {
+        const recipeId = hash.replace('#recipe/', '').trim();
+        if (recipeId) {
+            const modal = document.getElementById('recipe-detail-modal');
+            if (!modal.classList.contains('flex') || localStorage.getItem('openRecipeId') !== recipeId) {
                 showRecipeDetailsModal(recipeId);
             }
         }
     } else {
+        setStandalonePublicView(false);
         // Close modal if hash is cleared (e.g. Back button)
         const modal = document.getElementById('recipe-detail-modal');
         if (modal.classList.contains('flex')) {
@@ -1521,7 +1607,7 @@ let cookState = {
 window.startCookMode = async (recipeId, scale = 1, unitSystem = 'original') => {
     if (!document.getElementById('cook-mode-modal')) return window.appAlert("Cook Mode HTML missing!");
 
-    const recipe = recipesCache.find(r => r.id === recipeId);
+    const recipe = recipesCache.find(r => r.id === recipeId) || publicRecipesLookupCache.get(recipeId);
     if (!recipe) return;
 
     // Store settings in state
@@ -2149,6 +2235,11 @@ window.switchTab = switchTab;
         filterRecipes(); 
         handleRouting(); 
 
+        // Ensure existing public recipes are mirrored to publicRecipes/{id} for direct #recipe/{id} sharing
+        recipesCache.filter(r => r.isPublic).forEach(r => {
+            syncPublicRecipeMirror(r.id, r);
+        });
+
     } catch (error) {
         console.error("Error loading recipes:", error);
         if (!cached || cached.length === 0) {
@@ -2677,10 +2768,12 @@ const adaptedFromId = document.getElementById('adapted-from-select').value;
         if (editingRecipeId) {
             const recipeRef = doc(db, 'users', userId, 'recipes', editingRecipeId);
             await updateDoc(recipeRef, recipeData);
+            await syncPublicRecipeMirror(editingRecipeId, recipeData);
             showNotification("Recipe updated successfully!");
         } else {
             const recipesCol = collection(db, 'users', userId, 'recipes');
-            await addDoc(recipesCol, recipeData);
+            const newRef = await addDoc(recipesCol, recipeData);
+            await syncPublicRecipeMirror(newRef.id, recipeData);
             showNotification("Recipe added successfully!");
         }
         
@@ -4259,7 +4352,37 @@ function checkRecipeHealth(recipe) {
     return warnings;
 }
 
+const setStandalonePublicView = (active) => {
+    document.body.classList.toggle('public-standalone-mode', Boolean(active));
+};
+
+const applyRecipeModalFullscreen = (isFull) => {
+    const backdrop = document.getElementById('recipe-detail-modal');
+    const panel = document.getElementById('recipe-modal-panel');
+    const btn = document.getElementById('modal-fullscreen-btn');
+    if (!backdrop || !panel) return;
+    if (isFull) {
+        backdrop.classList.add('!p-0');
+        panel.classList.remove('md:rounded-xl', 'md:h-auto', 'md:max-h-[95vh]', 'md:max-w-6xl');
+        panel.classList.add('md:rounded-none', 'md:h-screen', 'md:max-h-screen', 'md:max-w-none');
+    } else {
+        backdrop.classList.remove('!p-0');
+        panel.classList.remove('md:rounded-none', 'md:h-screen', 'md:max-h-screen', 'md:max-w-none');
+        panel.classList.add('md:rounded-xl', 'md:h-auto', 'md:max-h-[95vh]', 'md:max-w-6xl');
+    }
+    if (btn) {
+        btn.innerHTML = isFull
+            ? '<i class="fas fa-compress"></i> <span class="hidden lg:inline">Exit Full</span>'
+            : '<i class="fas fa-expand"></i> <span class="hidden lg:inline">Full Width</span>';
+        btn.title = isFull ? 'Exit Full-Screen Width' : 'Full-Screen Width Mode';
+    }
+};
+
+let activeOpeningRecipeId = null;
+
 async function showRecipeDetailsModal(recipeId) {
+    if (activeOpeningRecipeId === recipeId && document.getElementById('recipe-detail-modal')?.classList.contains('flex')) return;
+    activeOpeningRecipeId = recipeId;
     window.location.hash = `recipe/${recipeId}`;
     
     // 1. Manage Quick Access Tabs State
@@ -4274,7 +4397,19 @@ async function showRecipeDetailsModal(recipeId) {
     localStorage.setItem('openRecipeId', recipeId);
 
     let recipe = recipesCache.find(r => r.id === recipeId);
-    if (!recipe) return;
+    if (!recipe) {
+        recipe = await fetchPublicRecipeById(recipeId);
+    }
+    if (!recipe) {
+        if (window.location.hash === `#recipe/${recipeId}`) {
+            if (auth.currentUser) {
+                showNotification("Recipe not found or is private.", "error");
+            }
+        }
+        return;
+    }
+    const isExternalPublic = Boolean(recipe._isExternalPublic);
+    const isGuestPublicView = isExternalPublic && (!auth.currentUser || auth.currentUser.isAnonymous);
     
     // Ensure data structures exist
     recipe.ingredientNotes = recipe.ingredientNotes || {};
@@ -4317,11 +4452,9 @@ async function showRecipeDetailsModal(recipeId) {
 
     // Helper for Native Sharing
     const shareRecipe = async () => {
-        let shareUrl = window.location.href;
-        
-        // If public, share the public profile link directly to the recipe
-        if (recipe.isPublic) {
-            shareUrl = `${window.location.origin}/public/index.html?id=${userId}&recipe=${recipe.id}`;
+        let shareUrl = `${window.location.origin}/recipemanagr/#recipe/${recipe.id}`;
+        if (recipe.isPublic && !isExternalPublic) {
+            await syncPublicRecipeMirror(recipe.id, recipe);
         }
         
         const shareData = {
@@ -4355,7 +4488,7 @@ async function showRecipeDetailsModal(recipeId) {
 
     // Fetch History for "Last Cooked" block (cached per session)
     let lastCookedHtml = '';
-    if (recipe.lastCooked) {
+    if (recipe.lastCooked && !isExternalPublic) {
         try {
             let lastLog = lastCookedCache.get(recipeId);
             if (!lastLog) {
@@ -4491,9 +4624,10 @@ async function showRecipeDetailsModal(recipeId) {
     ` : '';
 
     const modalContainer = document.getElementById('recipe-detail-modal');
-    const showTabsBar = window.openRecipeIds.length > 1;
+    const showTabsBar = !isGuestPublicView && window.openRecipeIds.length > 1;
+    const isModalFullscreen = localStorage.getItem('recipeModalFullscreen') === 'true' || isGuestPublicView;
     modalContainer.innerHTML = `
-<div class="bg-gray-100 dark:bg-gray-900 rounded-none md:rounded-xl shadow-sm w-full h-full md:h-auto md:max-h-[95vh] md:max-w-6xl flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
+<div id="recipe-modal-panel" class="bg-gray-100 dark:bg-gray-900 rounded-none md:rounded-xl shadow-sm w-full h-full md:h-auto md:max-h-[95vh] md:max-w-6xl flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0 transition-all duration-200">
     
     ${showTabsBar ? `
     <div class="flex items-end px-2 pt-1.5 bg-gray-200 dark:bg-black/20 border-b dark:border-gray-700 overflow-x-auto no-scrollbar flex-shrink-0 gap-1">
@@ -4522,10 +4656,19 @@ async function showRecipeDetailsModal(recipeId) {
                 </div>
             </div>
             <div class="flex items-center gap-1.5 flex-shrink-0">
+                ${(() => {
+                    if (!isGuestPublicView) return '';
+                    const profId = new URLSearchParams(window.location.search).get('profile') || '';
+                    const backBtn = profId ? `<a href="/public/index.html?id=${encodeURIComponent(profId)}" class="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 transition-colors"><i class="fas fa-arrow-left"></i> <span class="hidden sm:inline">Profile</span></a>` : '';
+                    return `${backBtn}<span class="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-teal-50 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300"><i class="fas fa-globe"></i> Public Recipe</span><a href="/" class="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white transition-colors"><i class="fas fa-sign-in-alt"></i> <span class="hidden sm:inline">Sign In</span></a>`;
+                })()}
+                <button id="modal-fullscreen-btn" type="button" class="hidden md:inline-flex items-center gap-1.5 text-gray-500 dark:text-gray-300 px-2.5 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 transition-colors hover:bg-gray-100 dark:hover:bg-gray-700 text-xs font-semibold" title="Full-Screen Width Mode">
+                    <i class="fas fa-expand"></i> <span class="hidden lg:inline">Full Width</span>
+                </button>
                 <button id="wakelock-btn" class="text-gray-400 px-2.5 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 transition-colors hover:bg-gray-100 dark:hover:bg-gray-700 text-xs font-semibold flex items-center gap-1.5" title="Keep Screen Awake">
                     <i class="fas fa-lightbulb"></i> <span class="hidden md:inline">Awake</span>
                 </button>
-                <button class="modal-close-btn p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl flex-shrink-0" aria-label="Close modal"><i class="fas fa-times text-xl"></i></button>
+                ${isGuestPublicView ? '' : '<button class="modal-close-btn p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-xl flex-shrink-0" aria-label="Close modal"><i class="fas fa-times text-xl"></i></button>'}
             </div>
         </div>
 
@@ -4757,7 +4900,9 @@ async function showRecipeDetailsModal(recipeId) {
 
         // --- Event Listeners ---
         const closeModal = () => {
+        if (isGuestPublicView) return;
         if (wakeLock) wakeLock.release(); 
+        setStandalonePublicView(false);
         // We do NOT clear openRecipeIds here, allowing tabs to persist if user re-opens
         // But we hide the modal
         modalContainer.classList.add('hidden');
@@ -4777,10 +4922,33 @@ async function showRecipeDetailsModal(recipeId) {
         toggleWakeLock(btn, !isCurrentlyActive);
     });
 
-    // Close when clicking background (single persistent handler to avoid leaks)
-    modalContainer.onclick = (e) => {
+    // Close when clicking background (disabled in standalone guest public view so screen never goes blank)
+    modalContainer.onclick = isGuestPublicView ? null : (e) => {
         if (e.target === modalContainer) closeModal();
     };
+
+    // Apply initial fullscreen / public standalone layout
+    applyRecipeModalFullscreen(isModalFullscreen);
+    const modalFsBtn = modalContainer.querySelector('#modal-fullscreen-btn');
+    if (modalFsBtn) {
+        modalFsBtn.addEventListener('click', () => {
+            const next = localStorage.getItem('recipeModalFullscreen') !== 'true';
+            localStorage.setItem('recipeModalFullscreen', next ? 'true' : 'false');
+            applyRecipeModalFullscreen(next);
+        });
+    }
+
+    // Hide owner-only mutations when viewing another user's public recipe
+    if (isExternalPublic) {
+        ['#modal-edit-btn', '#modal-delete-btn', '#modal-delete-btn-mobile', '#modal-log-btn', '#modal-plan-btn'].forEach(sel => {
+            modalContainer.querySelector(sel)?.classList.add('hidden');
+        });
+        if (isGuestPublicView) {
+            ['#modal-duplicate-btn', '#modal-duplicate-btn-mobile', '.modal-close-btn'].forEach(sel => {
+                modalContainer.querySelector(sel)?.classList.add('hidden');
+            });
+        }
+    }
 
     // Share
     modalContainer.querySelector('#modal-share-btn').addEventListener('click', shareRecipe);
@@ -4942,6 +5110,7 @@ async function showRecipeDetailsModal(recipeId) {
         if (await window.appConfirm({ title: 'Delete Recipe', message: `Delete "${recipe.name}"? This cannot be undone.`, confirmText: 'Delete', danger: true })) {
             try {
                 await deleteDoc(doc(db, 'users', userId, 'recipes', recipeId));
+                await deleteDoc(doc(db, 'publicRecipes', recipeId)).catch(() => {});
                 // Remove from tabs if deleted
                 window.closeRecipeTab(recipeId, recipeId);
                 showNotification("Deleted.");
@@ -5149,8 +5318,10 @@ if (e.target.closest('.shopping-status-btn')) {
         btn.addEventListener('click', cleanupAndClose);
     });
 
+    setStandalonePublicView(isGuestPublicView);
     modalContainer.classList.remove('hidden');
     modalContainer.classList.add('flex');
+    activeOpeningRecipeId = null;
 }
 
             // UPDATE: Add to existing load functions
@@ -5318,7 +5489,7 @@ function showBooksModal() {
             }
 
              function renderLinkedRecipes(recipeId) {
-                const recipe = recipesCache.find(r => r.id === recipeId);
+                const recipe = recipesCache.find(r => r.id === recipeId) || publicRecipesLookupCache.get(recipeId);
                 const container = document.getElementById('linked-recipes-list');
                 container.innerHTML = '';
                 if (recipe && recipe.linkedRecipeIds && recipe.linkedRecipeIds.length > 0) {
@@ -6408,7 +6579,10 @@ function renderReadOnlyRating(rating) {
             if (bulkDeleteBtn) {
                 bulkDeleteBtn.addEventListener('click', async () => {
                     if (await window.appConfirm({ title: 'Delete Selected Recipes', message: `Are you sure you want to delete ${selectedRecipeIds.size} recipes? This action cannot be undone.`, confirmText: 'Delete All', danger: true })) {
-                        const deletePromises = Array.from(selectedRecipeIds).map(id => deleteDoc(doc(db, 'users', userId, 'recipes', id)));
+                        const deletePromises = Array.from(selectedRecipeIds).flatMap(id => [
+                            deleteDoc(doc(db, 'users', userId, 'recipes', id)),
+                            deleteDoc(doc(db, 'publicRecipes', id)).catch(() => {})
+                        ]);
                         try {
                             await Promise.all(deletePromises);
                             showNotification(`${selectedRecipeIds.size} recipes deleted successfully.`);
@@ -6850,7 +7024,7 @@ document.getElementById('close-planner-btn').addEventListener('click', () => {
             if (pickerModal) pickerModal.addEventListener('click', (e) => { if (e.target === pickerModal) closeMealPicker(); });
 
             window.openMealPlanPicker = (recipeId) => {
-                const recipe = recipesCache.find(r => r.id === recipeId);
+                const recipe = recipesCache.find(r => r.id === recipeId) || publicRecipesLookupCache.get(recipeId);
                 if (!recipe || !pickerModal) return;
                 activePickerRecipeId = recipeId;
                 document.getElementById('meal-picker-recipe-name').textContent = recipe.name;

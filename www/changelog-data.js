@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.15.0-alpha",
+    date: "2026-12-20",
+    changes: [
+        "In RecipeManagr & Public Profile (Direct Public #recipe/{id} Links, Standalone Guest View, Desktop Full-Width & Public Profile Upgrades): Added publicRecipes/{recipeId} mirroring (syncPublicRecipeMirror()) on recipe save, load, share, and delete alongside fetchPublicRecipeById() (with ?profile={uid} and collectionGroup fallback) so any public recipe can be shared and opened directly via /recipemanagr/#recipe/{id}; updated handleNotificationAuth() in www/shared-nav.js and onAuthStateChanged() in www/recipemanagr/index.html so unauthenticated/guest visitors are not redirected to the Hub login page when opening a public recipe link; added a clean standalone public view (body.public-standalone-mode, setStandalonePublicView()) that hides the background app shell/tabs for guest visitors while showing Public Recipe, optional Back to Profile, and Sign In controls; added a persistent Desktop Full-Screen Width toggle (#modal-fullscreen-btn, applyRecipeModalFullscreen()) in #recipe-detail-modal; upgraded www/public/index.html with a Share Profile button, user bio display, collection count badges and jump pills, clickable Garden/Pets detail modals (#public-item-modal), richer cover-image recipe cards with live search (#public-recipe-search) linking straight into the full interactive RecipeManagr public view, and removal of the legacy #public-recipe-modal; and bumped sw.js to v2.1.1 and version.js to v18.15.0-alpha."
+    ]
+},
+    {
     version: "v18.14.0-alpha",
     date: "2026-12-19",
     changes: [
