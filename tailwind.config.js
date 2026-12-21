@@ -14,15 +14,15 @@ module.exports = {
     'text-rose-700', 'dark:text-rose-300', 'dark:bg-rose-950',
     // Dynamic classes used in HydrationTrackr custom cups & SharedNav notifications/mobile tabs
     {
-      pattern: /^(bg|text|border)-(slate|lime|orange|teal|blue|red|amber|pink|purple|green|indigo|cyan|zinc|emerald|fuchsia|rose|sky|yellow|gray)-(50|100|200|400|500|600|700|800)$/,
+      pattern: /^(bg|text|border)-(slate|lime|orange|teal|blue|red|amber|pink|purple|green|indigo|cyan|zinc|emerald|fuchsia|rose|sky|yellow)-(50|100|200|400|500|600|700|800)$/,
       variants: ['hover', 'dark'],
     },
     {
-      pattern: /^bg-(slate|lime|orange|teal|blue|red|amber|pink|purple|green|indigo|cyan|zinc|emerald|fuchsia|rose|sky|yellow|gray)-900\/(20|30|40|50)$/,
+      pattern: /^bg-(slate|lime|orange|teal|blue|red|amber|pink|purple|green|indigo|cyan|zinc|emerald|fuchsia|rose|sky|yellow)-900\/(20|30|40|50)$/,
       variants: ['dark'],
     },
     {
-      pattern: /^border-(slate|lime|orange|teal|blue|red|amber|pink|purple|green|indigo|cyan|zinc|emerald|fuchsia|rose|sky|yellow|gray)-900\/50$/,
+      pattern: /^border-(slate|lime|orange|teal|blue|red|amber|pink|purple|green|indigo|cyan|zinc|emerald|fuchsia|rose|sky|yellow)-900\/50$/,
       variants: ['dark'],
     },
     {

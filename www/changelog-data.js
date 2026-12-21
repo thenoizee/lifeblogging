@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.16.0-alpha",
+    date: "2026-12-21",
+    changes: [
+        "In Service Worker, Caching & Firebase Hosting (Instant Stale-While-Revalidate HTML, Versioned SW & Cache-Control Headers): Switched HTML document navigation in www/sw.js from Network-First (with a 2.5s timeout) to Stale-While-Revalidate so cached sub-apps render immediately and update in the background; updated initServiceWorker() in www/shared-nav.js to register /sw.js?v=${APP_VERSION} so CACHE_NAME bumps automatically across releases; removed redundant/broken Service Worker registration blocks in www/dashboard/index.html, www/notetrackr/index.html, and www/index.html; updated urlsToCache to pre-cache /dashboard/ instead of /mediaoptimiser/ and dropped the redundant fa-solid-900.ttf pre-cache; skipped { cache: 'no-cache' } for /icons/, /favicons/, and ?v= assets in www/sw.js; and added hosting.headers in firebase.json (no-cache for /sw.js and **/*.html, immutable 1-year caching for /icons/** and /favicons/**).",
+        "In Suite-Wide CSS, Icon Loading & Head Cleanup (Smaller output.css, Deferred Icon Packs & Syntax Fixes): Removed the legacy TAILWIND_SAFELIST_HACK string from www/shared-nav.js and trimmed unused gray permutations from tailwind.config.js, shrinking rebuilt www/output.css from 395.8 KB to 384.1 KB; kept Phosphor Icons, Bootstrap Icons, RemixIcon, Boxicons, and FontAwesome JS in www/icongenerator/index.html (and Phosphor Icons in www/podtrackr/index.html) while making icon stylesheets non-blocking and deferring their scripts; fixed the xintegrity attribute typo in www/analyser/index.html, nested <noscript> tags in www/index.html, and leftover broken <script>); blocks across 14 sub-apps.",
+        "In Script Loading & CDN Caching (Deferred External Scripts & Pinned Chart.js): Added defer to 20 render-blocking third-party <script> tags across 12 apps (account, analyser, booktrackr, converter, dashboard, healthmanagr, labelgenerator, pdftools, planttrackr, podtrackr, routetrackr, and work), and pinned Chart.js (chart.js@4.4.7) and chartjs-adapter-date-fns (chartjs-adapter-date-fns@3.0.0) across all 13 apps that use them for immutable CDN caching; bumped version.js to v18.16.0-alpha."
+    ]
+},
+    {
     version: "v18.15.0-alpha",
     date: "2026-12-20",
     changes: [

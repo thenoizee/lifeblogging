@@ -20,7 +20,7 @@ const EXTERNAL_CACHE_NAME = `lifeblogging-external-assets-v2`;
 const urlsToCache = [
   '/',
   '/index.html',
-  '/mediaoptimiser/',
+  '/dashboard/',
   
   // --- ASSETS ---
   '/output.css',
@@ -41,8 +41,7 @@ const urlsToCache = [
 // --- FORCE CACHE THESE IMMEDIATELY ON INSTALL ---
 const externalUrlsToCache = [
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css',
-  'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/webfonts/fa-solid-900.woff2',
-  'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/webfonts/fa-solid-900.ttf'
+  'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/webfonts/fa-solid-900.woff2'
 ];
 
 try {
@@ -222,36 +221,21 @@ self.addEventListener('fetch', event => {
           return cached;
         };
 
-        const isHtmlDocument =
-          event.request.mode === 'navigate' ||
-          event.request.destination === 'document' ||
-          url.pathname === '/' ||
-          url.pathname.endsWith('/') ||
-          url.pathname.endsWith('.html');
+        const isImmutableAsset =
+          url.pathname.startsWith('/icons/') ||
+          url.pathname.startsWith('/favicons/') ||
+          url.searchParams.has('v');
 
-        // Bypass browser HTTP cache (e.g. Firebase Hosting max-age=3600) so updates are actually fetched
-        const networkFetch = fetch(event.request, { cache: 'no-cache' }).then(networkResponse => {
+        // Only bypass browser HTTP cache for unversioned HTML/JS/CSS so immutable assets don't re-validate on every SWR refresh
+        const fetchOptions = isImmutableAsset ? {} : { cache: 'no-cache' };
+        const networkFetch = fetch(event.request, fetchOptions).then(networkResponse => {
           if (networkResponse && networkResponse.status === 200) {
             cache.put(event.request, networkResponse.clone());
           }
           return networkResponse;
         }).catch(() => null);
 
-        // 2a. NETWORK-FIRST FOR HTML PAGES (with 2.5s timeout fallback for slow/lie-fi connections)
-        if (isHtmlDocument) {
-          const cachedResponse = await matchCached();
-          if (cachedResponse) {
-            const timeoutFallback = new Promise(resolve => setTimeout(() => resolve(null), 2500));
-            const networkResponse = await Promise.race([networkFetch, timeoutFallback]);
-            if (networkResponse) return networkResponse;
-            event.waitUntil(networkFetch);
-            return cachedResponse;
-          }
-          const networkResponse = await networkFetch;
-          return networkResponse || new Response("Offline", { status: 408, statusText: "Offline" });
-        }
-
-        // 2b. STALE-WHILE-REVALIDATE FOR LOCAL JS/CSS/ASSETS: Instant load + background refresh
+        // 2a. STALE-WHILE-REVALIDATE FOR LOCAL HTML, JS, CSS & ASSETS: Instant load + background refresh
         const cachedResponse = await matchCached();
         if (cachedResponse) {
           event.waitUntil(networkFetch);
