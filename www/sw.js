@@ -30,6 +30,8 @@ const urlsToCache = [
   '/manifest.json',
   '/icons/icon-192x192.png',
   '/icons/icon-512x512.png',
+  '/icons/icon-512x512-maskable.png',
+  '/icons/apple-touch-icon.png',
   
 // --- CRITICAL EXTERNAL LIBS (Explicitly Cache these) ---
   'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js',

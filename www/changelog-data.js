@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.17.0-alpha",
+    date: "2026-12-21",
+    changes: [
+        "In Suite-Wide iOS/iPadOS PWA Naming & Per-App Manifests (Proper App Titles, Standalone Metadata & Independent PWA Installs): Added apple-mobile-web-app-title, application-name, apple-mobile-web-app-capable, mobile-web-app-capable, and apple-mobile-web-app-status-bar-style meta tags across all 33 app pages in www/ (e.g., VidTrackr, TaskTrackr, Lifeblog) so iPadOS/iOS Home Screen WebClips and external app-switch return breadcrumbs (such as returning from Stremio to VidTrackr) display the proper app name instead of Untitled; and added per-app manifest.json files across all 27 sub-apps (matching www/tasktrackr/manifest.json) with each app's own name, short_name, start_url, scope, and theme_color so individual apps can also be installed standalone on Android and desktop.",
+        "In Main App Icon, Per-App Icons & Hub Branding (Landing Page Gradient Chart Icon & Unique App Icons): Replaced www/icons/icon-192x192.png and www/icons/icon-512x512.png with the soft-edged blue-to-indigo gradient chart-line icon used on the Lifeblogging landing page, added www/icons/icon-512x512-maskable.png and www/icons/apple-touch-icon.png (180x180), generated unique soft-edged, maskable, and apple-touch-icon PNGs inside all 28 sub-app folders using each app's own icon and signature colour gradient (updating each app's manifest.json and apple-touch-icon link, plus fixing broken favicon links in www/palette/index.html, www/routetrackr/index.html, and www/vehiclemanagr/index.html), updated the Hub favicon in www/index.html, pre-cached the new main icons in www/sw.js, and bumped www/version.js to v18.17.0-alpha."
+    ]
+},
+    {
     version: "v18.16.0-alpha",
     date: "2026-12-21",
     changes: [
