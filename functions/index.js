@@ -1305,6 +1305,10 @@ async function resolveQuote(sym, targetCurrency) {
   const isIsin = ISIN_REGEX.test(sym);
   if (!isIsin) {
     let data = await fetchYahooChartMeta(sym).catch(() => null);
+    if (!data && ["BTC", "ETH", "SOL", "ADA", "XRP", "DOT", "DOGE", "LTC"].includes(sym)) {
+      data = await fetchYahooChartMeta(`${sym}-${targetCurrency || "USD"}`).catch(() => null)
+        || await fetchYahooChartMeta(`${sym}-USD`).catch(() => null);
+    }
     if (!data && !sym.includes(".") && !sym.includes("-") && targetCurrency === "GBP") {
       data = await fetchYahooChartMeta(`${sym}.L`).catch(() => null);
     }

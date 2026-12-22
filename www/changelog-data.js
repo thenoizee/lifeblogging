@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.18.0-alpha",
+    date: "2026-12-22",
+    changes: [
+        "In MoneyManagr (Sortable & Filterable Funds Table, Sticky Actions & Schedule Polish): Upgraded renderFunds() in www/moneymanagr/index.html with clickable column headers (setFundsSort(), sortTh()) and a synced sort dropdown (#funds-sort-select), a live search bar (#funds-search) filtering by fund name, ticker, ISIN, notes, type, or pot, and a Grouped vs. Unified Table toggle (setFundsViewMode(), #funds-view-grouped, #funds-view-table) with a totals footer row; shortened table headers (Price, Prev, Current, Excess, Schedule, DD?, Actions) and pinned the Actions column (sticky right-0) so edit, audit, and delete buttons stay visible without horizontal scrolling; collapsed redundant schedule frequency prefixes (e.g. Monthly (on the 28th)); and fixed the individual fund audit button (openFundAuditById()) and raised the moneyAuditLogs listener cap from 200 to 2,000.",
+        "In MoneyManagr (SIPP Asset Class Separation, Whole-Share ETF Standardisation & Crypto Live Prices): Removed Pension (Wrapper) from #fund-class and updated inferAssetClassFromType() and inferFundAssetClass() so SIPP/pension funds resolve to their underlying asset class (Equities, Bonds, Multi-Asset, etc.); added isWholeShareEtfFund() (covering VFEG, V3AB, VUAG, VWRP, VMID, VHVG, VAGS, etc.) and a Standardise Labels banner (#funds-cleanup-banner, fixLegacyFundLabels()) with a scrollable checkbox review modal (askConfirmList()) to batch-update legacy labels in Firestore; and added resolveCryptoQuoteKey() and a CoinGecko fallback in syncFundLivePrices() (plus bare crypto symbol resolution in functions/index.js) so Bitcoin and other crypto holdings pull live prices.",
+        "In MoneyManagr (API Data Protection, Audit-Derived Prev/mo Prompts & Complete Planner Audit Logging): Locked API-pulled fields in #fund-modal (Fund Name, Type, Asset Class, ISIN, OCF %, Live Unit Price, Buying Rule, and Fractional/Min. Amounts) behind an explicit 'Manually overwrite API data' checkbox (#fund-api-manual-override, setFundApiLockState(), toggleFundApiLock()) so live API data cannot be accidentally overwritten; added getFundAuditPreviousMonthly(), #fund-prev-audit-prompt, #funds-auto-audit-banner, switchFundPrevToAuto(), and switchAllManualPrevToAuto() to detect audit-logged previous monthly values and prompt users (with clear £0 no-prior-history warnings) before switching from manual overrides; and ensured every planner mutation logs to moneyAuditLogs via logPlannerAudit()—including applyCheckedLivePrices(), fixLegacyFundLabels(), switchFundPrevToAuto(), switchAllManualPrevToAuto(), autoSyncPotFromHoldings(), savePlannerScenario(), deletePlannerScenario(), saveWeekMonthMode(), saveProposedAssetPct(), and saveProposedAllocations(). Bumped version.js to v18.18.0-alpha."
+    ]
+},
+    {
     version: "v18.17.0-alpha",
     date: "2026-12-21",
     changes: [
