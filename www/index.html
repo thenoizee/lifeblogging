@@ -208,11 +208,12 @@
     }
     
     #auth-container {
-        min-height: 100vh;
+        min-height: 100dvh;
         width: 100%;
         display: flex;
         align-items: center;
         justify-content: center;
+        padding: 1rem;
     }
 
     .auth-card {
@@ -457,10 +458,10 @@
             <p id="auth-subtitle" class="text-gray-500 mb-6 text-sm">Sign in to access your dashboard</p>
             
             <div class="space-y-4">
-                <input type="email" id="email" placeholder="Email" class="w-full rounded-xl p-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 focus:outline-none dark:text-white transition-all">
+                <input type="email" id="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="Email" class="w-full rounded-xl p-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 focus:outline-none dark:text-white transition-all">
                 
                 <div class="relative">
-                    <input type="password" id="password" placeholder="Password" class="w-full rounded-xl p-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 focus:outline-none dark:text-white transition-all pr-10">
+                    <input type="password" id="password" autocomplete="current-password" enterkeyhint="go" placeholder="Password" class="w-full rounded-xl p-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 focus:outline-none dark:text-white transition-all pr-10">
                     <button type="button" id="toggle-password" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
                         <i class="fa-solid fa-eye" id="eye-icon"></i>
                     </button>
@@ -622,13 +623,18 @@
         });
         window.nav = nav;
 
-        // Explicitly catch Google Redirect on page load (if fallback was triggered)
+        // Explicitly catch Google Redirect on page load (if fallback or iOS standalone redirect was triggered)
         getRedirectResult(auth, browserPopupRedirectResolver).then((result) => {
+            const wasPending = sessionStorage.getItem('google_auth_redirect_pending') === '1';
+            sessionStorage.removeItem('google_auth_redirect_pending');
             if (result) {
                 console.log("Redirect caught successfully!", result.user.email);
                 showMessage("Logged in with Google successfully!", "success");
+            } else if (wasPending && !auth.currentUser) {
+                showMessage("Google redirect was blocked by browser privacy settings. Try Email/Password or open in Safari.", "error");
             }
         }).catch((error) => {
+            sessionStorage.removeItem('google_auth_redirect_pending');
             console.error("Google Redirect Error:", error);
             // Ignore benign errors like user cancelling the redirect flow
             if (error.code !== 'auth/redirect-cancelled-by-user') {
@@ -859,6 +865,7 @@
                 case 'auth/weak-password': return 'Password should be at least 6 characters.';
                 case 'auth/missing-password': return 'Please enter a password.';
                 case 'auth/internal-error': return 'An internal error occurred. Please try again.';
+                case 'auth/unauthorized-domain': return `Domain "${window.location.hostname}" is not authorized in Firebase Auth. Use localhost or add it in Firebase Console.`;
                 default: return error.message.replace('Firebase: ', '');
             }
         };
@@ -925,34 +932,36 @@
             const provider = new GoogleAuthProvider();
             provider.setCustomParameters({ prompt: 'select_account' });
 
-            // Detect if running as an installed PWA (standalone) or on a mobile device
+            // Detect iOS/iPadOS (including iPadOS 13+ reporting Macintosh with touch points)
+            const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
             const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-            const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+            const isIOSStandalone = isIOS && isStandalone;
 
-            console.log(`[Auth Debug] Sign-in initiated. Standalone PWA: ${isStandalone}, Mobile Device: ${isMobile}`);
+            console.log(`[Auth Debug] Sign-in initiated. Standalone PWA: ${isStandalone}, iOS/iPadOS: ${isIOS}`);
 
             try {
-                // Standalone PWAs and mobile viewports should bypass popups directly to avoid hanging
-                if (isStandalone || isMobile) {
-                    console.log('[Auth Debug] Standalone/Mobile environment detected. Triggering signInWithRedirect directly.');
+                // Only iOS/iPadOS standalone PWAs cannot reliably return from a popup via window.opener;
+                // Desktop browsers, Desktop PWAs, Android, and Mobile Safari/Chrome tabs work best with signInWithPopup
+                // because it bypasses cross-domain 3rd-party cookie blocking on lifeblogging.app.
+                if (isIOSStandalone) {
+                    console.log('[Auth Debug] iOS/iPadOS standalone PWA detected. Triggering signInWithRedirect.');
+                    sessionStorage.setItem('google_auth_redirect_pending', '1');
                     await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
                 } else {
-                    console.log('[Auth Debug] Desktop browser environment detected. Attempting signInWithPopup.');
-                    
-                    // Promise.race adds a 15-second timeout to prevent infinite UI hanging
-                    // Explicitly pass browserPopupRedirectResolver to ensure modular SDK compatibility
+                    console.log('[Auth Debug] Attempting signInWithPopup.');
                     await Promise.race([
                         signInWithPopup(auth, provider, browserPopupRedirectResolver),
-                        new Promise((_, reject) => setTimeout(() => reject({ code: 'auth/popup-timeout', message: 'Popup blocked or unresponsive.' }), 15000))
+                        new Promise((_, reject) => setTimeout(() => reject({ code: 'auth/popup-timeout', message: 'Popup blocked or unresponsive.' }), 60000))
                     ]);
                 }
             } catch (error) {
                 console.warn("[Auth Debug] Google Auth Error encountered:", error);
                 
-                // Fallback for desktop popups blocked by browsers, extensions, or our custom timeout
-                if (error.code === 'auth/popup-blocked' || error.code === 'auth/popup-timeout') {
+                // Fallback for popups blocked by browsers, extensions, or our custom timeout
+                if (error.code === 'auth/popup-blocked' || error.code === 'auth/popup-timeout' || error.code === 'auth/operation-not-supported-in-this-environment') {
                     console.log(`[Auth Debug] Popup failed (${error.code}). Falling back to signInWithRedirect.`);
                     showMessage("Popup delayed or blocked. Redirecting...", "error");
+                    sessionStorage.setItem('google_auth_redirect_pending', '1');
                     await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
                 } else if (error.code !== 'auth/popup-closed-by-user' && error.code !== 'auth/cancelled-popup-request') {
                     showMessage(getFriendlyErrorMessage(error), "error");

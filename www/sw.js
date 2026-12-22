@@ -21,6 +21,10 @@ const urlsToCache = [
   '/',
   '/index.html',
   '/dashboard/',
+  '/log/',
+  '/log/index.html',
+  '/tasktrackr/',
+  '/tasktrackr/index.html',
   
   // --- ASSETS ---
   '/output.css',
@@ -36,6 +40,7 @@ const urlsToCache = [
 // --- CRITICAL EXTERNAL LIBS (Explicitly Cache these) ---
   'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js',
   'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js',
+  'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js',
   'https://www.gstatic.com/firebasejs/11.6.1/firebase-app-compat.js',
   'https://www.gstatic.com/firebasejs/11.6.1/firebase-messaging-compat.js'
 ];

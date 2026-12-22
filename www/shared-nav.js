@@ -653,6 +653,11 @@ export class AppNavigation {
             }
             button, input, select, textarea {
                 font-family: inherit;
+                touch-action: manipulation;
+            }
+            input, select, textarea {
+                -webkit-user-select: text;
+                user-select: text;
             }
             body:has(.modal:not(.hidden):not([style*="display: none"])),
             body:has(.app-modal-backdrop:not(.hidden):not([style*="display: none"])) {

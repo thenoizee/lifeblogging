@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.19.0-alpha",
+    date: "2026-12-22",
+    changes: [
+        "In iPadOS PWA Keyboard & Cross-Device Google Sign-In (Safari WebApp Keyboard Fix & Popup-First Auth Flow): Replaced position: fixed; inset: 0; on body in www/log/index.html with height: 100dvh; width: 100%; so iPadOS standalone PWAs properly present and resize for the virtual keyboard on login; added -webkit-user-select: text, user-select: text, and touch-action: manipulation to form inputs across www/log/index.html and www/shared-nav.js; updated login inputs in www/log/index.html and www/index.html with proper type=\"email\", inputmode=\"email\", autocomplete, autocapitalize=\"none\", autocorrect=\"off\", spellcheck=\"false\", and enterkeyhint attributes (plus scrollable #auth-container and 100dvh sizing); and updated Google Sign-In in www/index.html to use signInWithPopup first across Desktop PWAs, Android, and mobile browsers (bypassing cross-domain 3rd-party cookie/ITP blocking on lifeblogging.app and localhost), reserving signInWithRedirect for iOS/iPadOS standalone PWAs and popup fallbacks, adding a 60s popup timeout, an explicit auth/unauthorized-domain error message, and sessionStorage redirect-pending detection.",
+        "In Loggr Desktop Viewport & Mobile Responsiveness (2-Column Desktop Grid & Thin-Phone Button Wrapping): Updated www/log/index.html (and rebuilt www/output.css) with a 12-column desktop layout (lg:max-w-[1400px], lg:grid-cols-12) placing #pane-quick-log in a 2-column grid on the left (lg:col-span-8) and #pane-manual-log, #unsynced-log-section, and #pane-session stacked on the right (lg:col-span-4) with natural content sizing (lg:max-h-full, lg:items-start) and single-line desktop buttons; preserved mobile card order via contents + order-* with shrink-0 and gap-4 so cards never squish or collapse spacing; and added flex-wrap, min-width: 0, and clamp(11px, 3.2vw, 14px) font sizing to .quick-log-buttons on mobile so 5-button rows (Sleep Quality, Socialness) fit cleanly on narrow phones.",
+        "In Desktop PWA Startup & Responsiveness (Pre-Cached Apps, 0ms Loggr Boot & Snappier TaskTrackr Cards): Added /log/, /log/index.html, /tasktrackr/, /tasktrackr/index.html, and firebase-firestore.js to urlsToCache in www/sw.js for instant local Service Worker cache hits; added 0ms instant-boot reveal in www/log/index.html based on cached firebase:authUser in localStorage before onAuthStateChanged resolves; replaced body { transition: 0.3s; } and .card { transition: all 0.2s; } in www/tasktrackr/index.html with targeted 0.12s transform/box-shadow/border-color transitions; and bumped www/version.js to v18.19.0-alpha."
+    ]
+},
+    {
     version: "v18.18.0-alpha",
     date: "2026-12-22",
     changes: [
