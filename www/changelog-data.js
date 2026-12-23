@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.20.0-alpha",
+    date: "2026-12-23",
+    changes: [
+        "In MoneyManagr (3-App Separation: Transactions, Planner & IOUs + Integrated Review Inbox): Separated MoneyManagr into distinct sandboxed app views in www/moneymanagr/index.html (initNav() tabs: Transactions, Planner, IOUs, Tools) so personal financial logs and person IOUs are no longer intertwined; moved People (IOUs) and Split Bill into a dedicated #tab-content-ious view with Owed to You (#total-owed-to-me), You Owe (#total-i-owe), Net IOU Balance (#iou-net-balance), #pots-list, and #iou-activity-list (renderIouActivity(), setIouFilter(), #iou-person-filter, #iou-search); added isPersonPotId() to exclude person IOU pots/logs from Transactions Net Balance, Month In/Out/Saved, Spent This Week (updateWeeklyTracker()), Monthly Budgets (renderBudgetProgress()), Recent Activity (renderActivity()), Quick Log (openQuickTxModal()), account filters (populateActivityFilters()), and Tools analytics charts (updateBreakdownChart(), updateCashflowChart(), updateNetWorthChart(), renderTopMerchants(), renderCategoryTrends()); moved Review Inbox inside #tab-content-accounts as an Activity | Review Inbox sub-view toggle (#tx-subtab-activity, #tx-subtab-inbox, #tx-inbox-badge, setTransactionsSubView()) and removed the redundant #pending-imports-card banner; added matching Sandboxed • Independent of ... header banners across Transactions, Planner, and IOUs; and updated openPotDetails() to query moneyLogs directly via getDocs() + where('potId', '==', pot.id) so older IOU history always loads with clear They owe you / They paid labels and empty-history guidance.",
+        "In MoneyManagr (Passive / Non-Active Funds, Planner Flow Reorganisation & Simulator Move): Added a Passive / Non-Active (Not Investing) toggle (#fund-passive) in #fund-modal (saved as isPassive and audited in saveFund()) that excludes passive funds from missing DD audit warnings in renderAuditHealthCheck(), zeroes idle/excess calculations in computeFundWasteMetrics(), excludes them from active monthly pot syncing (autoSyncPotMonthlyFromFunds()) and DD counts (renderFunds()), and displays a Passive badge; moved the Compound Growth & FIRE Simulator (#tools-compound-sim) from Planner into #tab-content-tools (wired to switchTab('tools') and openGrowthSimulatorTool()), folded Salary Flow into 2. Pots & Flow (alloc) for a cleaner 5-step Planner flow, clarified Planner Audit Log labels across Planner, #audit-modal, and Tools, and restored the missing renderPlannerScenarios() closing brace and renderHoldingsAndAllocation() header in www/moneymanagr/index.html; bumped www/version.js to v18.20.0-alpha."
+    ]
+},
+    {
     version: "v18.19.0-alpha",
     date: "2026-12-22",
     changes: [
