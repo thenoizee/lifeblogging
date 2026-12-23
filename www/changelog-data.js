@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.23.0-alpha",
+    date: "2026-12-23",
+    changes: [
+        "In Loggr (Responsive Desktop Grid, Natural-Height Columns & Mobile Scroll Padding Fix): Removed lg:overflow-hidden and flex-height constraints on #pane-quick-log in www/log/index.html so shorter laptop/desktop viewports scroll cleanly without clipping Quick Log items; kept Quick Log as a single vertical column below 1280px (< xl:) and switched >= 1280px (xl:) to two balanced natural-height flex columns (contents xl:flex xl:flex-col xl:gap-y-3—Mood, Sleep Quality, Screen Time, Total Tasks Remaining on the left; Retainers worn, Productivity, Activity @ Location, Energy, Socialness on the right) with Recent Activity Combos full-width below; added flex-wrap and min-width: 0 on .quick-log-buttons and .quick-log-inputs to prevent horizontal overflow; removed duplicate pb-24 / pb-4 bottom padding that stacked on top of www/shared-nav.js's mobile body padding; rebuilt www/output.css; and bumped www/version.js to v18.23.0-alpha."
+    ]
+},
+    {
     version: "v18.22.0-alpha",
     date: "2026-12-23",
     changes: [
