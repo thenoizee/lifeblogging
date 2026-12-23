@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.22.0-alpha",
+    date: "2026-12-23",
+    changes: [
+        "New App — LinkTrackr with Full Raindrop.io OAuth2 & Two-Way Sync: Built www/linktrackr/index.html (with manifest.json and app icons) and registered LinkTrackr in www/index.html, www/shared-nav.js, and www/account/index.html (Integrations & Credits); added Firebase Cloud Functions in functions/index.js (raindropTokenExchange, syncRaindrop, raindropAction, disconnectRaindrop) using per-user OAuth2 tokens in users/{uid}/services/raindrop with automatic token refresh, incremental sync, Trash (-99) syncing, Raindrop user profile display, folder cover/icon syncing (col.cover & col.sort), broken-link flags, highlights, extra media/files, and two-way bookmark/folder/tag mutations.",
+        "LinkTrackr UX — Nested Folder Tree, Visual Navigation, Triage & Multi-Drag: Made Library the default pane with a 310px collapsible nested folder tree (hiding hover action icons until hovered so folder names aren't truncated) and mobile 'Folders & Filters' drawer toggle, pinned folders, breadcrumb navigation, and visual subfolder cards, a 'This folder only' / 'Subfolders: On' toggle, Grid vs. Compact List view toggle, native Raindrop sidebar filters (All bookmarks, Unsorted, Trash, Favorites, Highlights, Notes, Links, Articles, Images, Videos, Without tags, Duplicates, Broken links, In TaskTrackr), global tag rename/delete, folder create/rename/delete/colour & icon picker modal, 1-click Copy URL, clear folder path badges + Added/Updated timestamps on cards and edit modals, an Unsorted Triage tab with 1-click folder assignment and Send to TaskTrackr, marquee lasso drag-select, a floating bottom bulk action bar (Move to folder, Add tags, Favorite, Delete), a 100%-opacity fanned multi-bookmark drag ghost with thumbnails, and a first-time onboarding empty state; bumped www/version.js to v18.22.0-alpha."
+    ]
+},
+    {
     version: "v18.21.0-alpha",
     date: "2026-12-23",
     changes: [

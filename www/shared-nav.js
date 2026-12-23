@@ -52,6 +52,7 @@ export class AppNavigation {
             { section: 'Management', name: 'Warranty', url: '/warrantytrackr', icon: 'fa-shield-halved', color: 'bg-emerald-600' },
             { section: 'Management', name: 'Money', url: '/moneymanagr', icon: 'fa-piggy-bank', color: 'bg-blue-500' },
             { section: 'Management', name: 'LightManagr', url: '/lightmanagr', icon: 'fa-lightbulb', color: 'bg-yellow-600' },
+            { section: 'Management', name: 'LinkTrackr', url: '/linktrackr', icon: 'fa-bookmark', color: 'bg-sky-600' },
         ];
 
         this.hubTools = [

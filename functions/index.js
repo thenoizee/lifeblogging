@@ -31,6 +31,10 @@ const googleClientSecret = defineSecret("GOOGLE_CLIENT_SECRET");
 // Trakt Secrets
 const traktClientSecret = defineSecret("TRAKT_CLIENT_SECRET");
 
+// Raindrop.io Secrets
+const RAINDROP_CLIENT_ID = "6b2be5b91745031ce6d7f09f";
+const raindropClientSecret = defineSecret("RAINDROP_CLIENT_SECRET");
+
 // ==========================================
 // 1. TICKTICK FUNCTION
 // ==========================================
@@ -1407,4 +1411,482 @@ exports.financeQuoteProxy = onRequest({ cors: true }, async (req, res) => {
     logger.error("financeQuoteProxy error:", error);
     res.status(500).json({ error: error.message || "Finance proxy failed" });
   }
+});
+
+// ==========================================
+// RAINDROP.IO OAUTH2 & SYNC FUNCTIONS
+// ==========================================
+async function getRaindropAccessToken(uid, secretValue) {
+  const db = admin.firestore();
+  const serviceRef = db.collection("users").doc(uid).collection("services").doc("raindrop");
+  const snap = await serviceRef.get();
+  const data = snap.data();
+
+  if (!data || !data.accessToken) {
+    throw new HttpsError("failed-precondition", "Raindrop.io is not connected.");
+  }
+
+  // Refresh token if expired or within 5 minutes of expiry
+  if (data.expiresAt && data.refreshToken && Date.now() >= data.expiresAt - 5 * 60 * 1000) {
+    try {
+      const refreshRes = await axios.post("https://raindrop.io/oauth/access_token", {
+        grant_type: "refresh_token",
+        client_id: RAINDROP_CLIENT_ID,
+        client_secret: secretValue,
+        refresh_token: data.refreshToken,
+      });
+
+      const { access_token, refresh_token, expires_in } = refreshRes.data;
+      const updated = {
+        accessToken: access_token,
+        refreshToken: refresh_token || data.refreshToken,
+        expiresAt: expires_in ? Date.now() + expires_in * 1000 : null,
+        refreshedAt: new Date(),
+      };
+      await serviceRef.set(updated, { merge: true });
+      return access_token;
+    } catch (err) {
+      logger.error("Raindrop refresh error:", err.response?.data || err.message);
+      throw new HttpsError("unauthenticated", "Raindrop session expired. Please reconnect.");
+    }
+  }
+
+  return data.accessToken;
+}
+
+function mapRaindropItem(item, extra = {}) {
+  return {
+    raindropId: item._id,
+    url: item.link || "",
+    title: item.title || item.link || "Untitled",
+    excerpt: item.excerpt || "",
+    note: item.note || "",
+    cover: item.cover || "",
+    domain: item.domain || "",
+    type: item.type || "link",
+    tags: Array.isArray(item.tags) ? item.tags : [],
+    collectionId: extra.trashed ? -99 : (item.collection?.$id ?? -1),
+    trashed: Boolean(extra.trashed),
+    important: Boolean(item.important),
+    broken: Boolean(item.broken),
+    highlights: Array.isArray(item.highlights)
+      ? item.highlights.map((h) => ({
+          _id: h._id || "",
+          text: h.text || "",
+          note: h.note || "",
+          color: h.color || "yellow",
+          created: h.created || null,
+        }))
+      : [],
+    media: Array.isArray(item.media)
+      ? item.media.slice(0, 5).map((m) => m.link).filter(Boolean)
+      : [],
+    file: item.file
+      ? {
+          name: item.file.name || "",
+          size: item.file.size || 0,
+          type: item.file.type || "",
+        }
+      : null,
+    created: item.created || null,
+    lastUpdate: item.lastUpdate || null,
+    syncedAt: new Date().toISOString(),
+  };
+}
+
+exports.raindropTokenExchange = onCall(
+  { secrets: [raindropClientSecret] },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "User must be logged in.");
+    }
+
+    const { code, redirect_uri } = request.data || {};
+    if (!code || !redirect_uri) {
+      throw new HttpsError("invalid-argument", "Missing code or redirect_uri.");
+    }
+
+    try {
+      const response = await axios.post("https://raindrop.io/oauth/access_token", {
+        grant_type: "authorization_code",
+        code,
+        client_id: RAINDROP_CLIENT_ID,
+        client_secret: raindropClientSecret.value().trim(),
+        redirect_uri,
+      });
+
+      const { access_token, refresh_token, expires_in } = response.data;
+      if (!access_token) {
+        throw new Error(response.data?.errorMessage || "No access_token returned");
+      }
+
+      await admin.firestore()
+        .collection("users")
+        .doc(request.auth.uid)
+        .collection("services")
+        .doc("raindrop")
+        .set(
+          {
+            accessToken: access_token,
+            refreshToken: refresh_token || null,
+            expiresAt: expires_in ? Date.now() + expires_in * 1000 : null,
+            linkedAt: new Date(),
+          },
+          { merge: true }
+        );
+
+      return { success: true };
+    } catch (error) {
+      const details = error.response?.data || error.message;
+      logger.error("Raindrop Token Exchange Error:", details);
+      throw new HttpsError("internal", `Failed to connect Raindrop: ${JSON.stringify(details)}`);
+    }
+  }
+);
+
+exports.syncRaindrop = onCall(
+  { secrets: [raindropClientSecret] },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "User must be logged in.");
+    }
+
+    const uid = request.auth.uid;
+    const fullSync = Boolean(request.data?.fullSync);
+    const db = admin.firestore();
+    const token = await getRaindropAccessToken(uid, raindropClientSecret.value().trim());
+    const headers = { Authorization: `Bearer ${token}` };
+
+    try {
+      // 1. Fetch user profile + root & child collections + trash
+      const [userRes, rootColRes, childColRes, trashRes] = await Promise.all([
+        axios.get("https://api.raindrop.io/rest/v1/user", { headers }).catch(() => null),
+        axios.get("https://api.raindrop.io/rest/v1/collections", { headers }),
+        axios.get("https://api.raindrop.io/rest/v1/collections/childrens", { headers }),
+        axios.get("https://api.raindrop.io/rest/v1/raindrops/-99", {
+          headers,
+          params: { perpage: 50, page: 0 },
+        }).catch(() => null),
+      ]);
+
+      const rdUser = userRes?.data?.user || null;
+      const allCollections = [
+        ...(rootColRes.data?.items || []),
+        ...(childColRes.data?.items || []),
+      ];
+
+      const colBatch = db.batch();
+      const colsRef = db.collection("users").doc(uid).collection("link_collections");
+      for (const col of allCollections) {
+        colBatch.set(
+          colsRef.doc(String(col._id)),
+          {
+            raindropId: col._id,
+            title: col.title || "Untitled",
+            count: col.count || 0,
+            parentId: col.parent?.$id ?? null,
+            color: col.color || null,
+            cover: Array.isArray(col.cover) && col.cover.length > 0 ? col.cover[0] : null,
+            sort: col.sort ?? 0,
+            expanded: Boolean(col.expanded),
+            lastUpdate: col.lastUpdate || null,
+          },
+          { merge: true }
+        );
+      }
+      await colBatch.commit();
+
+      // 2. Incremental bookmark sync
+      const serviceRef = db.collection("users").doc(uid).collection("services").doc("raindrop");
+      const serviceSnap = await serviceRef.get();
+      const lastSyncedAt = !fullSync ? serviceSnap.data()?.lastSyncedAt || null : null;
+
+      const linksRef = db.collection("users").doc(uid).collection("links");
+      let page = 0;
+      let syncedCount = 0;
+      let newestUpdate = lastSyncedAt;
+      let keepFetching = true;
+
+      while (keepFetching && page < 40) {
+        const res = await axios.get("https://api.raindrop.io/rest/v1/raindrops/0", {
+          headers,
+          params: { sort: "-lastUpdate", perpage: 50, page },
+        });
+
+        const items = res.data?.items || [];
+        if (items.length === 0) break;
+
+        const itemsToWrite = [];
+        for (const item of items) {
+          if (lastSyncedAt && item.lastUpdate && item.lastUpdate <= lastSyncedAt) {
+            keepFetching = false;
+            break;
+          }
+          if (!newestUpdate || (item.lastUpdate && item.lastUpdate > newestUpdate)) {
+            newestUpdate = item.lastUpdate;
+          }
+          itemsToWrite.push(item);
+        }
+
+        if (itemsToWrite.length > 0) {
+          const docRefs = itemsToWrite.map((it) => linksRef.doc(String(it._id)));
+          const existingSnaps = await db.getAll(...docRefs);
+          const existingMap = new Map(existingSnaps.map((s) => [s.id, s.exists]));
+
+          const batch = db.batch();
+          for (const item of itemsToWrite) {
+            const docId = String(item._id);
+            const payload = mapRaindropItem(item);
+            if (!existingMap.get(docId)) {
+              payload.status = "inbox";
+            }
+            batch.set(linksRef.doc(docId), payload, { merge: true });
+            syncedCount++;
+          }
+          await batch.commit();
+        }
+
+        if (items.length < 50) break;
+        page++;
+      }
+
+      // 3. Sync Trash (-99) and reconcile emptied trash items
+      const trashItems = trashRes?.data?.items || [];
+      const trashIds = new Set(trashItems.map((it) => String(it._id)));
+      const existingTrashedSnap = await linksRef.where("trashed", "==", true).get();
+
+      const trashBatch = db.batch();
+      let trashOps = 0;
+
+      for (const item of trashItems) {
+        trashBatch.set(linksRef.doc(String(item._id)), mapRaindropItem(item, { trashed: true }), { merge: true });
+        trashOps++;
+      }
+
+      for (const docSnap of existingTrashedSnap.docs) {
+        if (!trashIds.has(docSnap.id)) {
+          // If it's not in /raindrops/-99 anymore, check if it wasn't restored to active (i.e. collectionId is still -99)
+          if (Number(docSnap.data().collectionId) === -99) {
+            trashBatch.delete(docSnap.ref);
+            trashOps++;
+          }
+        }
+      }
+
+      if (trashOps > 0) {
+        await trashBatch.commit();
+      }
+
+      const serviceUpdate = {
+        lastSyncedAt: newestUpdate || new Date().toISOString(),
+        lastManualSync: new Date(),
+      };
+      if (rdUser) {
+        serviceUpdate.raindropUser = {
+          fullName: rdUser.fullName || rdUser.name || "",
+          email: rdUser.email || "",
+          avatar: rdUser.avatar || "",
+          pro: Boolean(rdUser.pro),
+        };
+      }
+      await serviceRef.set(serviceUpdate, { merge: true });
+
+      return {
+        success: true,
+        syncedCount,
+        collectionsCount: allCollections.length,
+      };
+    } catch (error) {
+      const details = error.response?.data || error.message;
+      logger.error("Raindrop Sync Error:", details);
+      throw new HttpsError("internal", `Raindrop sync failed: ${JSON.stringify(details)}`);
+    }
+  }
+);
+
+exports.raindropAction = onCall(
+  { secrets: [raindropClientSecret] },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "User must be logged in.");
+    }
+
+    const uid = request.auth.uid;
+    const { action, raindropId, payload } = request.data || {};
+    const db = admin.firestore();
+    const linksRef = db.collection("users").doc(uid).collection("links");
+    const token = await getRaindropAccessToken(uid, raindropClientSecret.value().trim());
+    const headers = { Authorization: `Bearer ${token}` };
+
+    try {
+      if (action === "create") {
+        const body = {
+          link: payload.url,
+          title: payload.title || undefined,
+          tags: Array.isArray(payload.tags) ? payload.tags : [],
+          collection: { $id: payload.collectionId ?? -1 },
+          pleaseParse: {},
+        };
+        const res = await axios.post("https://api.raindrop.io/rest/v1/raindrop", body, { headers });
+        const item = res.data?.item;
+        if (item) {
+          const mapped = mapRaindropItem(item);
+          mapped.status = payload.status || "inbox";
+          await linksRef.doc(String(item._id)).set(mapped, { merge: true });
+          return { success: true, item: mapped };
+        }
+        return { success: true };
+      }
+
+      if (action === "update" && raindropId) {
+        const body = {};
+        if (payload.title !== undefined) body.title = payload.title;
+        if (payload.excerpt !== undefined) body.excerpt = payload.excerpt;
+        if (payload.note !== undefined) body.note = payload.note;
+        if (payload.tags !== undefined) body.tags = payload.tags;
+        if (payload.collectionId !== undefined) body.collection = { $id: Number(payload.collectionId) };
+        if (payload.important !== undefined) body.important = Boolean(payload.important);
+
+        const res = await axios.put(`https://api.raindrop.io/rest/v1/raindrop/${raindropId}`, body, { headers });
+        const item = res.data?.item;
+        if (item) {
+          await linksRef.doc(String(raindropId)).set(mapRaindropItem(item), { merge: true });
+        }
+        return { success: true };
+      }
+
+      if (action === "delete" && raindropId) {
+        await axios.delete(`https://api.raindrop.io/rest/v1/raindrop/${raindropId}`, { headers });
+        await linksRef.doc(String(raindropId)).delete();
+        return { success: true };
+      }
+
+      if (action === "restore" && raindropId) {
+        const res = await axios.put(
+          `https://api.raindrop.io/rest/v1/raindrop/${raindropId}`,
+          { collection: { $id: -1 } },
+          { headers }
+        );
+        const item = res.data?.item;
+        if (item) {
+          await linksRef.doc(String(raindropId)).set(mapRaindropItem(item, { trashed: false }), { merge: true });
+        } else {
+          await linksRef.doc(String(raindropId)).set({ trashed: false, collectionId: -1 }, { merge: true });
+        }
+        return { success: true };
+      }
+
+      if (action === "renameTag" && payload?.oldTag && payload?.newTag) {
+        await axios.put(
+          "https://api.raindrop.io/rest/v1/tags",
+          { tags: [payload.oldTag], replace: payload.newTag },
+          { headers }
+        );
+        const snap = await linksRef.where("tags", "array-contains", payload.oldTag).get();
+        if (!snap.empty) {
+          const batch = db.batch();
+          snap.docs.forEach((docSnap) => {
+            const tags = (docSnap.data().tags || []).map((t) => (t === payload.oldTag ? payload.newTag : t));
+            batch.set(docSnap.ref, { tags: Array.from(new Set(tags)) }, { merge: true });
+          });
+          await batch.commit();
+        }
+        return { success: true };
+      }
+
+      if (action === "deleteTag" && payload?.tag) {
+        await axios.delete("https://api.raindrop.io/rest/v1/tags", {
+          headers,
+          data: { tags: [payload.tag] },
+        });
+        const snap = await linksRef.where("tags", "array-contains", payload.tag).get();
+        if (!snap.empty) {
+          const batch = db.batch();
+          snap.docs.forEach((docSnap) => {
+            const tags = (docSnap.data().tags || []).filter((t) => t !== payload.tag);
+            batch.set(docSnap.ref, { tags }, { merge: true });
+          });
+          await batch.commit();
+        }
+        return { success: true };
+      }
+
+      const colsRef = db.collection("users").doc(uid).collection("link_collections");
+
+      if (action === "createCollection") {
+        const body = { title: payload?.title || "New Folder" };
+        if (payload?.parentId) body.parent = { $id: Number(payload.parentId) };
+        const res = await axios.post("https://api.raindrop.io/rest/v1/collection", body, { headers });
+        const col = res.data?.item;
+        if (col) {
+          await colsRef.doc(String(col._id)).set({
+            raindropId: col._id,
+            title: col.title || "New Folder",
+            count: col.count || 0,
+            parentId: col.parent?.$id ?? null,
+            color: col.color || null,
+            expanded: Boolean(col.expanded),
+            lastUpdate: col.lastUpdate || new Date().toISOString(),
+          }, { merge: true });
+          return { success: true, collection: col };
+        }
+        return { success: true };
+      }
+
+      if (action === "updateCollection" && payload?.collectionId) {
+        const colId = Number(payload.collectionId);
+        const body = {};
+        if (payload.title !== undefined) body.title = payload.title;
+        if (payload.parentId !== undefined) {
+          body.parent = payload.parentId ? { $id: Number(payload.parentId) } : null;
+        }
+        if (payload.cover !== undefined) {
+          body.cover = payload.cover ? [payload.cover] : [];
+        }
+        if (payload.color !== undefined) {
+          body.color = payload.color || null;
+        }
+        const res = await axios.put(`https://api.raindrop.io/rest/v1/collection/${colId}`, body, { headers });
+        const col = res.data?.item;
+        if (col) {
+          await colsRef.doc(String(col._id)).set({
+            raindropId: col._id,
+            title: col.title || "Untitled",
+            parentId: col.parent?.$id ?? null,
+            color: col.color || null,
+            cover: Array.isArray(col.cover) && col.cover.length > 0 ? col.cover[0] : null,
+            lastUpdate: col.lastUpdate || new Date().toISOString(),
+          }, { merge: true });
+        }
+        return { success: true };
+      }
+
+      if (action === "deleteCollection" && payload?.collectionId) {
+        const colId = Number(payload.collectionId);
+        await axios.delete(`https://api.raindrop.io/rest/v1/collection/${colId}`, { headers });
+        await colsRef.doc(String(colId)).delete();
+        return { success: true };
+      }
+
+      throw new HttpsError("invalid-argument", "Unsupported action or missing raindropId.");
+    } catch (error) {
+      if (error instanceof HttpsError) throw error;
+      const details = error.response?.data || error.message;
+      logger.error("Raindrop Action Error:", details);
+      throw new HttpsError("internal", `Raindrop action failed: ${JSON.stringify(details)}`);
+    }
+  }
+);
+
+exports.disconnectRaindrop = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "User must be logged in.");
+  }
+  await admin.firestore()
+    .collection("users")
+    .doc(request.auth.uid)
+    .collection("services")
+    .doc("raindrop")
+    .delete();
+  return { success: true };
 });
