@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.21.0-alpha",
+    date: "2026-12-23",
+    changes: [
+        "In RecipeManagr (Would Make Again, Log Cook Modal & Timeline Page Upgrades): Added a 'Would make again' checkbox (#recipe-would-make-again) in Stage 1 of #add-recipe-form in www/recipemanagr/index.html, wired into saveRecipe() (wouldMakeAgain), resetForm(), and populateFormForEdit(), with a 'Make Again' badge and 'Public' badge on grid/list cards, a one-click #modal-would-make-again-btn toggle pill in showRecipeDetailsModal(), a 'Make Again' quick-filter chip and #filter-make-again-toggle checkbox; upgraded the Log Cook modal (showHistoryModal()) with #history-would-make-again syncing, a #history-stats-bar summary (cooks count, avg rating, last cooked), #history-remove-image-btn to clear existing photos when editing, tap-friendly edit/delete buttons on touch devices, and timelineCache invalidation; and rebuilt #timeline-tab-panel (renderTimeline(), renderTimelineStats(), renderTimelineItems()) with summary stat cards (#timeline-stats), Refresh (#timeline-refresh-btn), search (#timeline-search), year/rating/photos/make-again filters, per-year cook counts, Make Again badges, and quick View Recipe / Cook Logs actions.",
+        "In FoodTrackr (Unified Copy from Another Day Modal, Save as Meal & Segmented Log Sub-Tabs): Merged 'Repeat Prev Day' (#repeat-yesterday-btn) and 'Copy' (#copy-yesterday-btn) in www/foodtrackr/index.html into a single 'Copy from Day' button opening the redesigned 'Copy from Another Day' modal (#copy-history-modal) with From presets (Prev Day, 2 Days Ago, Last Week, and local-timezone-safe date picker via parseDateInputLocal()), an Into destination date picker (#copy-target-date-picker) defaulting to currentDashboardDate, a duplicate-day warning banner (#copy-existing-warning) with a 'Replace existing items on this day' option (#copy-replace-existing), live item/calorie/macro summary (#copy-selection-summary), item name filter (#copy-history-search), Select All / Deselect All (#copy-select-all-btn), indeterminate section checkboxes (renderGroupedCopyList()), opt-in OpenFoodFacts nutrition syncing (#copy-sync-api), and a 'Save as Meal' action (#copy-save-meal-btn) to turn copied items into a reusable My Meal; and fixed the .sub-tab-nav.sub-tab-button CSS selector typo (to .sub-tab-nav .sub-tab-button), styled .sub-tab-nav as a segmented pill bar with proper icon/label alignment and active states, and added live count badges (.subtab-count-badge, updateSubTabBadges()) for My Meals, Favourite Foods, RecipeManagr, and Leftovers. Bumped www/version.js to v18.21.0-alpha."
+    ]
+},
+    {
     version: "v18.20.0-alpha",
     date: "2026-12-23",
     changes: [
