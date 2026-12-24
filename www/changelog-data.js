@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.24.0-alpha",
+    date: "2026-12-24",
+    changes: [
+        "In MoneyManagr (Platform Fund Filters & Sorting, Default Auto-Sum & OCF/Audit Sync Fixes): Replaced the standalone Platform Fund Breakdowns checkbox toggles in www/moneymanagr/index.html with compact inline filter dropdowns (!w-auto) for Monthly (#funds-filter-monthly: Active, All incl. 0/mo, 0/mo Only), Mode (#funds-filter-passive: Active & Passive/MOT, Active Only, Passive/MOT Only), Cash (#funds-filter-cash: Include Cash, Exclude Cash, Cash Only), Asset Class (#funds-filter-class), DD & Alerts (#funds-filter-dd), and Pot (#funds-filter-pot), plus a Reset Filters button (resetFundsFilters()) and expanded sorting options (including OCF %); made auto-sum monthly from Funds (#alloc-auto-sum-funds) enabled by default for new allocation pots and disabled manual toggling in #allocation-modal (while keeping payment inputs editable for pots without linked funds); added a re-entrancy guard in applyCheckedLivePrices() to prevent duplicate audit log entries on double-click, and updated syncFundLivePrices() and applyCheckedLivePrices() to sync and audit ongoing charge (ocfPct -> ocf) updates alongside live unit prices.",
+        "In MoneyManagr (Sandboxed IOUs Revamp, Blue '=' Settle Flow, Retrospective Settlement Editing & Hash Routing): Separated People (IOUs) from regular transaction assignment dropdowns (getGroupedPotsHTML() defaults to financial accounts only, and IOU logs only list People), fixed the Inbox spend IOU sign bug (-amtAbs), filtered out already-settled items and settlement records from openInvoiceModal(), and added a 3-step 'How IOUs Work' guide banner plus a direct 'Bundle & Settle' header button and person selector (#invoice-person-select); added a prominent blue '=' settle button on unsettled IOU rows in renderIouActivity() and openPotDetails(), Unsettled/Settled filter chips, and #iou-settlement-modal (openIouSettlementModal(), saveIouSettlement(), unsettleIouLog()) to mark payments settled or retrospectively change settlement type (defaulting to Sandboxed Cash/External, with explicit warnings when selecting a Bank Transfer that feeds into Transactions); added URL hash routing (#accounts, #planner, #ious, #tools, #inbox) in initNav(), switchTab(), and setTransactionsSubView(); and restored missing renderTopMerchants() / renderCategoryTrends() / GOAL_CAT_META / ASSET_CLASS_META / getLinkedPot() definitions. Bumped www/version.js to v18.24.0-alpha."
+    ]
+},
+    {
     version: "v18.23.0-alpha",
     date: "2026-12-23",
     changes: [
