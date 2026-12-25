@@ -35,6 +35,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
     <link rel="modulepreload" href="/shared-nav.js">
+    <link rel="modulepreload" href="/shared-bulk-bar.js">
     <link rel="modulepreload" href="/shared-dialog.js">
     <link rel="modulepreload" href="/version.js">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" media="print" onload="this.media='all'">
@@ -176,19 +177,6 @@
                 </div>
                 <div id="library-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 md:gap-6">
                     </div>
-
-                <div id="bulk-action-bar" class="fixed bottom-20 md:bottom-6 left-1/2 transform -translate-x-1/2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-3 rounded-full shadow-2xl z-50 flex items-center gap-3 hidden transition-transform translate-y-20">
-                    <span id="bulk-count" class="font-bold text-sm bg-gray-100 dark:bg-gray-700 px-3 py-1 rounded-full text-gray-700 dark:text-gray-300">0 Selected</span>
-                    <button id="bulk-tag-btn" class="bg-blue-100 hover:bg-blue-200 text-blue-700 dark:bg-blue-900 dark:text-blue-200 text-xs font-bold px-4 py-2 rounded-full transition flex items-center gap-2">
-                        <i class="fa-solid fa-tags"></i> Add Tags
-                    </button>
-                    <button id="bulk-delete-btn" class="bg-red-100 hover:bg-red-200 text-red-700 dark:bg-red-900 dark:text-red-200 text-xs font-bold px-4 py-2 rounded-full transition flex items-center gap-2">
-                        <i class="fa-solid fa-trash"></i> Delete
-                    </button>
-                    <button id="bulk-cancel-btn" class="bg-gray-200 hover:bg-gray-300 text-gray-700 dark:bg-gray-700 dark:text-gray-300 text-xs font-bold px-4 py-2 rounded-full transition ml-2">
-                        Cancel
-                    </button>
-                </div>
             </div>
 
             <div id="tab-content-import" class="tab-content">
@@ -323,6 +311,7 @@
 
     <script type="module">
         import { AppNavigation } from '../shared-nav.js';
+        import { showBulkBar, hideBulkBar } from '/shared-bulk-bar.js';
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { initializeAuth, browserLocalPersistence, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, getDoc, collection, getDocs, query, where, orderBy, limit, serverTimestamp, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
@@ -830,34 +819,9 @@
             }
         };
 
-        function updateBulkActionBar() {
-            document.getElementById('bulk-count').innerText = `${selectedBooks.size} Selected`;
-        }
-
-        document.getElementById('bulk-toggle-btn').addEventListener('click', () => {
-            isBulkMode = !isBulkMode;
-            selectedBooks.clear();
-            const bar = document.getElementById('bulk-action-bar');
-            const btn = document.getElementById('bulk-toggle-btn');
-            
-            if (isBulkMode) {
-                bar.classList.remove('hidden', 'translate-y-20');
-                btn.classList.add('bg-amber-100', 'text-amber-700', 'border-amber-500', 'dark:bg-amber-900', 'dark:text-amber-200');
-            } else {
-                bar.classList.add('hidden', 'translate-y-20');
-                btn.classList.remove('bg-amber-100', 'text-amber-700', 'border-amber-500', 'dark:bg-amber-900', 'dark:text-amber-200');
-            }
-            renderLibrary();
-        });
-
-        document.getElementById('bulk-cancel-btn').addEventListener('click', () => {
-            document.getElementById('bulk-toggle-btn').click();
-        });
-
-        document.getElementById('bulk-delete-btn').addEventListener('click', async () => {
+        async function handleBookBulkDelete() {
             if (selectedBooks.size === 0) return;
             if (!(await window.appConfirm(`Are you sure you want to delete ${selectedBooks.size} books?`, "Delete Books", "Delete", true))) return;
-            
             try {
                 for (const key of selectedBooks) {
                     await deleteDoc(doc(db, `users/${currentUser.uid}/books`, key));
@@ -870,21 +834,18 @@
             } catch (error) {
                 showToast("Error deleting books", "error");
             }
-        });
+        }
 
-        document.getElementById('bulk-tag-btn').addEventListener('click', async () => {
+        async function handleBookBulkTag() {
             if (selectedBooks.size === 0) return;
             const newTags = await window.appPrompt("Enter comma-separated tags to add to selected books:", "Add Tags");
             if (!newTags) return;
-            
             try {
                 for (const key of selectedBooks) {
                     const book = booksCache.find(b => b.key === key);
                     let existingTags = book.tags ? book.tags.split(',').map(t => t.trim()) : [];
                     let tagsToAdd = newTags.split(',').map(t => t.trim());
-                    
                     let combinedTags = [...new Set([...existingTags, ...tagsToAdd])].filter(t => t).join(', ');
-                    
                     await setDoc(doc(db, `users/${currentUser.uid}/books`, key), {
                         tags: combinedTags,
                         updatedAt: serverTimestamp()
@@ -897,6 +858,41 @@
             } catch (error) {
                 showToast("Error updating tags", "error");
             }
+        }
+
+        function updateBulkActionBar() {
+            if (!isBulkMode) {
+                hideBulkBar();
+                return;
+            }
+            showBulkBar({
+                count: selectedBooks.size,
+                keepOpen: true,
+                countLabel: 'Selected',
+                badgeClass: 'bg-amber-600',
+                clearLabel: 'Cancel',
+                onClear: () => {
+                    if (isBulkMode) document.getElementById('bulk-toggle-btn').click();
+                },
+                actions: [
+                    { label: 'Add Tags', icon: 'fa-solid fa-tags', variant: 'primary', disabled: selectedBooks.size === 0, onClick: handleBookBulkTag },
+                    { label: 'Delete', icon: 'fa-solid fa-trash', variant: 'danger', disabled: selectedBooks.size === 0, onClick: handleBookBulkDelete }
+                ]
+            });
+        }
+
+        document.getElementById('bulk-toggle-btn').addEventListener('click', () => {
+            isBulkMode = !isBulkMode;
+            selectedBooks.clear();
+            const btn = document.getElementById('bulk-toggle-btn');
+
+            if (isBulkMode) {
+                btn.classList.add('bg-amber-100', 'text-amber-700', 'border-amber-500', 'dark:bg-amber-900', 'dark:text-amber-200');
+            } else {
+                btn.classList.remove('bg-amber-100', 'text-amber-700', 'border-amber-500', 'dark:bg-amber-900', 'dark:text-amber-200');
+            }
+            updateBulkActionBar();
+            renderLibrary();
         });
 
         // --- Import Logic (Simplified for brevity) ---

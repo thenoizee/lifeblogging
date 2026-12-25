@@ -35,6 +35,8 @@
     <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
     <link rel="modulepreload" href="/shared-nav.js">
     <link rel="modulepreload" href="/shared-dialog.js">
+    <link rel="modulepreload" href="/shared-context-menu.js">
+    <link rel="modulepreload" href="/shared-bulk-bar.js">
     <link rel="modulepreload" href="/version.js">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"></noscript>
@@ -335,36 +337,6 @@
 
                             <div id="library-list" class="grid grid-cols-1 md:grid-cols-2 gap-4 min-h-[55vh] content-start"></div>
                         </div>
-
-                        <!-- Raindrop-style Bulk Action Bar (Fixed floating at bottom) -->
-                        <div id="bulk-action-bar" style="left: 50%; transform: translateX(-50%);" class="hidden fixed bottom-5 z-40 px-4 py-2.5 rounded-2xl bg-gray-900 dark:bg-gray-800 text-white shadow-2xl border border-gray-700 flex flex-wrap items-center justify-center gap-2 max-w-[95vw]">
-                            <div class="flex items-center gap-2 text-xs font-semibold whitespace-nowrap">
-                                <span id="bulk-selected-count" class="px-2.5 py-0.5 rounded-full bg-sky-600">0 selected</span>
-                                <button id="bulk-select-all-btn" class="text-sky-300 hover:text-white underline">Select all</button>
-                            </div>
-                            <div class="h-4 w-px bg-white/20 hidden sm:block"></div>
-                            <div class="flex items-center gap-1.5 flex-wrap justify-center">
-                                <button type="button" id="bulk-move-btn" class="px-2.5 py-1 rounded-lg bg-white text-gray-900 hover:bg-gray-100 text-xs font-semibold flex items-center gap-1.5 transition">
-                                    <i class="fa-solid fa-folder-tree text-sky-600 text-[11px]"></i>
-                                    <span>Move to folder...</span>
-                                    <i class="fa-solid fa-chevron-down text-[10px] text-gray-400"></i>
-                                </button>
-                                <button id="bulk-tag-btn" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1" title="Add tags to selected">
-                                    <i class="fa-solid fa-hashtag text-[11px]"></i> Add tags
-                                </button>
-                                <button id="bulk-fav-btn" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1" title="Toggle Favorite">
-                                    <i class="fa-solid fa-heart text-rose-400 text-[11px]"></i> Favorite
-                                </button>
-                                <button id="bulk-delete-btn" class="px-2.5 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-xs font-semibold flex items-center gap-1" title="Move selected to Trash">
-                                    <i class="fa-solid fa-trash text-[11px]"></i> Delete
-                                </button>
-                                <button id="bulk-clear-btn" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold" title="Deselect all">
-                                    <i class="fa-solid fa-xmark"></i>
-                                </button>
-                            </div>
-                        </div>
-
-                        <!-- Marquee & Drag Ghost -->
                     </div>
                 </div>
             </div>
@@ -514,6 +486,8 @@
 
     <script type="module">
         import { AppNavigation, appConfirm, appPrompt } from '/shared-nav.js';
+        import { openContextMenu } from '/shared-context-menu.js';
+        import { showBulkBar, hideBulkBar } from '/shared-bulk-bar.js';
         import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
         import { initializeAuth, browserLocalPersistence, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
         import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, setDoc, deleteDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
@@ -931,17 +905,17 @@
         });
 
         // Bulk selection handlers
-        document.getElementById('bulk-select-all-btn').addEventListener('click', () => {
+        function handleBulkSelectAll() {
             lastVisibleIds.forEach((id) => selectedIds.add(id));
             updateBulkBar();
             renderLibrary();
-        });
-        document.getElementById('bulk-clear-btn').addEventListener('click', () => {
+        }
+        function handleBulkClear() {
             selectedIds.clear();
             updateBulkBar();
             renderLibrary();
-        });
-        document.getElementById('bulk-tag-btn').addEventListener('click', async () => {
+        }
+        async function handleBulkAddTags() {
             if (selectedIds.size === 0 || !currentUser) return;
             const raw = await appPrompt('Add tags (comma separated):', '');
             if (!raw || !raw.trim()) return;
@@ -967,8 +941,8 @@
             } catch (err) {
                 toast(err.message || 'Failed to add tags', 'error');
             }
-        });
-        document.getElementById('bulk-fav-btn').addEventListener('click', async () => {
+        }
+        async function handleBulkFavorite() {
             if (selectedIds.size === 0 || !currentUser) return;
             const ids = Array.from(selectedIds);
             const allFav = ids.every((id) => linksCache.find((x) => x.id === id)?.important);
@@ -990,8 +964,8 @@
             } catch (err) {
                 toast(err.message || 'Favorite update failed', 'error');
             }
-        });
-        document.getElementById('bulk-delete-btn').addEventListener('click', async () => {
+        }
+        async function handleBulkDelete() {
             if (selectedIds.size === 0 || !currentUser) return;
             const ids = Array.from(selectedIds);
             const ok = await appConfirm(`Delete ${ids.length} bookmark${ids.length === 1 ? '' : 's'}? If connected, they will move to Trash in Raindrop.io.`);
@@ -1011,8 +985,8 @@
             } catch (err) {
                 toast(err.message || 'Bulk delete failed', 'error');
             }
-        });
-        document.getElementById('bulk-move-btn').addEventListener('click', () => {
+        }
+        function handleBulkMove() {
             if (selectedIds.size === 0 || !currentUser) return;
             const ids = Array.from(selectedIds);
             window.openFolderPicker({
@@ -1048,7 +1022,7 @@
                     }
                 }
             });
-        });
+        }
 
         window.bulkSetStatus = async (status) => {
             if (selectedIds.size === 0 || !currentUser) return;
@@ -1121,9 +1095,25 @@
         };
 
         function updateBulkBar() {
-            const bar = document.getElementById('bulk-action-bar');
-            document.getElementById('bulk-selected-count').textContent = `${selectedIds.size} selected`;
-            bar.classList.toggle('hidden', selectedIds.size === 0);
+            if (selectedIds.size === 0) {
+                hideBulkBar();
+                return;
+            }
+            showBulkBar({
+                count: selectedIds.size,
+                countLabel: 'selected',
+                badgeClass: 'bg-sky-600',
+                bottomClass: 'bottom-5',
+                selectAllLabel: 'Select all',
+                onSelectAll: handleBulkSelectAll,
+                onClear: handleBulkClear,
+                actions: [
+                    { label: 'Move to folder...', icon: 'fa-solid fa-folder-tree', variant: 'primary', onClick: handleBulkMove },
+                    { label: 'Add tags', icon: 'fa-solid fa-hashtag', onClick: handleBulkAddTags },
+                    { label: 'Favorite', icon: 'fa-solid fa-heart', iconClass: 'text-rose-500', onClick: handleBulkFavorite },
+                    { label: 'Delete', icon: 'fa-solid fa-trash', variant: 'danger', onClick: handleBulkDelete }
+                ]
+            });
         }
 
         function getCollectionById(colId) {
@@ -1324,7 +1314,7 @@
 
                 return `
                     <div>
-                        <div id="tree-node-${idStr}" draggable="true" data-drop-label="${escapeHtml(col.title)}" ondragstart="window.onFolderDragStart(event, '${idStr}')" ondragover="window.onFolderDragOver(event)" ondragleave="window.onFolderDragLeave(event)" ondrop="window.onFolderDrop(event, '${idStr}')" class="relative flex items-center group rounded-lg px-1 transition ${isActive ? 'bg-sky-50 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300 font-semibold' : 'hover:bg-gray-100 dark:hover:bg-gray-700/50'} ${depth === 0 ? 'font-medium text-gray-800 dark:text-gray-100' : 'text-[13px] text-gray-600 dark:text-gray-300'}">
+                        <div id="tree-node-${idStr}" draggable="true" data-drop-label="${escapeHtml(col.title)}" oncontextmenu="window.handleFolderContextMenu(event, '${idStr}')" ondragstart="window.onFolderDragStart(event, '${idStr}')" ondragover="window.onFolderDragOver(event)" ondragleave="window.onFolderDragLeave(event)" ondrop="window.onFolderDrop(event, '${idStr}')" class="relative flex items-center group rounded-lg px-1 transition ${isActive ? 'bg-sky-50 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300 font-semibold' : 'hover:bg-gray-100 dark:hover:bg-gray-700/50'} ${depth === 0 ? 'font-medium text-gray-800 dark:text-gray-100' : 'text-[13px] text-gray-600 dark:text-gray-300'}">
                             ${hasKids ? `
                                 <button onclick="window.toggleFolderExpand('${idStr}')" title="${isExpanded ? 'Collapse subfolders' : 'Expand subfolders'}" class="w-5 h-5 flex items-center justify-center rounded-md hover:bg-gray-200/80 dark:hover:bg-gray-600/60 ${isExpanded ? 'text-sky-500' : 'text-gray-400'} flex-shrink-0 transition">
                                     <i class="fa-solid fa-chevron-${isExpanded ? 'down' : 'right'} text-[10px]"></i>
@@ -1575,7 +1565,7 @@
             if (!showTriageActions && viewMode === 'list') {
                 // Compact row
                 return `
-                    <div data-link-id="${escapeHtml(link.id)}" draggable="true" onclick="window.handleLinkCardClick(event, '${escapeHtml(link.id)}')" ondragstart="window.onLinkDragStart(event, '${escapeHtml(link.id)}')" class="selectable-link group p-2.5 rounded-xl bg-white dark:bg-gray-800 border ${isSelected ? 'is-selected border-sky-500 bg-sky-50/40 dark:bg-sky-900/20 cursor-grab active:cursor-grabbing' : 'border-gray-200 dark:border-gray-700 cursor-pointer'} flex items-center gap-2.5 text-sm hover:bg-gray-50 dark:hover:bg-gray-700/40 transition">
+                    <div data-link-id="${escapeHtml(link.id)}" draggable="true" onclick="window.handleLinkCardClick(event, '${escapeHtml(link.id)}')" oncontextmenu="window.handleLinkContextMenu(event, '${escapeHtml(link.id)}')" ondragstart="window.onLinkDragStart(event, '${escapeHtml(link.id)}')" class="selectable-link group p-2.5 rounded-xl bg-white dark:bg-gray-800 border ${isSelected ? 'is-selected border-sky-500 bg-sky-50/40 dark:bg-sky-900/20 cursor-grab active:cursor-grabbing' : 'border-gray-200 dark:border-gray-700 cursor-pointer'} flex items-center gap-2.5 text-sm hover:bg-gray-50 dark:hover:bg-gray-700/40 transition">
                         <span class="drag-handle cursor-grab active:cursor-grabbing text-gray-300 dark:text-gray-600 group-hover:text-gray-400 hover:!text-sky-500 px-0.5 flex-shrink-0" title="Drag to folder"><i class="fa-solid fa-grip-vertical text-xs"></i></span>
                         <input type="checkbox" ${isSelected ? 'checked' : ''} onclick="event.stopPropagation(); window.toggleSelectLink('${escapeHtml(link.id)}', event)" class="rounded flex-shrink-0 cursor-pointer">
                         <a href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer" class="font-medium truncate flex-1 hover:text-sky-600 dark:hover:text-sky-400">
@@ -1640,7 +1630,7 @@
             `;
 
             return `
-                <div ${!showTriageActions ? `data-link-id="${escapeHtml(link.id)}" draggable="true" onclick="window.handleLinkCardClick(event, '${escapeHtml(link.id)}')" ondragstart="window.onLinkDragStart(event, '${escapeHtml(link.id)}')"` : ''} class="${!showTriageActions ? `selectable-link ${isSelected ? 'is-selected bg-sky-50/35 dark:bg-sky-900/20 cursor-grab active:cursor-grabbing' : 'cursor-pointer hover:border-gray-300 dark:hover:border-gray-600'}` : ''} group link-card p-4 rounded-2xl bg-white dark:bg-gray-800 border ${isSelected ? 'border-sky-500' : 'border-gray-200 dark:border-gray-700'} shadow-sm flex flex-col justify-between gap-3">
+                <div oncontextmenu="window.handleLinkContextMenu(event, '${escapeHtml(link.id)}')" ${!showTriageActions ? `data-link-id="${escapeHtml(link.id)}" draggable="true" onclick="window.handleLinkCardClick(event, '${escapeHtml(link.id)}')" ondragstart="window.onLinkDragStart(event, '${escapeHtml(link.id)}')"` : ''} class="${!showTriageActions ? `selectable-link ${isSelected ? 'is-selected bg-sky-50/35 dark:bg-sky-900/20 cursor-grab active:cursor-grabbing' : 'cursor-pointer hover:border-gray-300 dark:hover:border-gray-600'}` : ''} group link-card p-4 rounded-2xl bg-white dark:bg-gray-800 border ${isSelected ? 'border-sky-500' : 'border-gray-200 dark:border-gray-700'} shadow-sm flex flex-col justify-between gap-3">
                     <div class="flex gap-3 items-start">
                         ${coverHtml}
                         <div class="min-w-0 flex-1">
@@ -2413,26 +2403,161 @@
             }
         });
 
-        document.getElementById('delete-link-btn').addEventListener('click', async () => {
-            const editId = document.getElementById('edit-link-id').value;
-            if (!editId || !currentUser) return;
+        async function deleteSingleLink(linkId) {
+            if (!linkId || !currentUser) return false;
             const ok = await appConfirm('Delete this bookmark? If connected, it will also be moved to Trash in Raindrop.io.');
-            if (!ok) return;
+            if (!ok) return false;
 
             try {
-                const existing = linksCache.find((l) => l.id === editId);
+                const existing = linksCache.find((l) => l.id === linkId);
                 if (isRaindropConnected && existing?.raindropId) {
                     await httpsCallable(functions, 'raindropAction')({
                         action: 'delete',
                         raindropId: existing.raindropId
                     });
                 } else {
-                    await deleteDoc(doc(db, 'users', currentUser.uid, 'links', editId));
+                    await deleteDoc(doc(db, 'users', currentUser.uid, 'links', linkId));
                 }
                 toast('Bookmark deleted');
-                closeModal();
+                return true;
             } catch (err) {
                 toast(err.message || 'Delete failed', 'error');
+                return false;
+            }
+        }
+
+        window.handleLinkContextMenu = (e, linkId) => {
+            const link = linksCache.find((l) => l.id === linkId);
+            if (!link) return;
+
+            const currentStatus = link.status || 'inbox';
+            const isTrashed = Boolean(link.trashed) || Number(link.collectionId) === -99;
+
+            const items = [
+                {
+                    label: 'Open Link',
+                    icon: 'fa-solid fa-arrow-up-right-from-square',
+                    iconClass: 'text-sky-500 dark:text-sky-400',
+                    onClick: () => window.open(link.url, '_blank', 'noopener,noreferrer')
+                },
+                {
+                    label: 'Copy URL',
+                    icon: 'fa-solid fa-copy',
+                    iconClass: 'text-gray-500 dark:text-gray-400',
+                    onClick: () => window.copyLinkUrl(link.url)
+                },
+                { type: 'divider' },
+                {
+                    label: 'Edit',
+                    icon: 'fa-solid fa-pen',
+                    variant: 'primary',
+                    onClick: () => window.openEditModal(link.id)
+                },
+                {
+                    label: 'Move to Folder...',
+                    icon: 'fa-solid fa-folder-tree',
+                    iconClass: 'text-sky-500 dark:text-sky-400',
+                    onClick: () => window.openFolderPicker({
+                        title: 'Move bookmark to folder',
+                        includeUnsorted: true,
+                        selectedId: link.collectionId ?? -1,
+                        onSelect: (colId) => window.quickMoveLink(link.id, colId)
+                    })
+                },
+                ...(!link.linkedTaskId ? [{
+                    label: 'Send to TaskTrackr',
+                    icon: 'fa-solid fa-check-double',
+                    iconClass: 'text-blue-500 dark:text-blue-400',
+                    onClick: () => window.sendToTaskTrackr(link.id)
+                }] : []),
+                { type: 'divider' },
+                { type: 'label', text: 'Status' },
+                {
+                    label: 'Inbox',
+                    icon: 'fa-solid fa-inbox',
+                    textClass: 'text-amber-600 dark:text-amber-400',
+                    compact: true,
+                    active: currentStatus === 'inbox',
+                    onClick: () => window.setLinkStatus(link.id, 'inbox')
+                },
+                {
+                    label: 'Reading',
+                    icon: 'fa-solid fa-book-open',
+                    textClass: 'text-sky-600 dark:text-sky-400',
+                    compact: true,
+                    active: currentStatus === 'reading',
+                    onClick: () => window.setLinkStatus(link.id, 'reading')
+                },
+                {
+                    label: 'Done',
+                    icon: 'fa-solid fa-check',
+                    textClass: 'text-emerald-600 dark:text-emerald-400',
+                    compact: true,
+                    active: currentStatus === 'done',
+                    onClick: () => window.setLinkStatus(link.id, 'done')
+                },
+                {
+                    label: 'Archived',
+                    icon: 'fa-solid fa-box-archive',
+                    textClass: 'text-gray-500 dark:text-gray-400',
+                    compact: true,
+                    active: currentStatus === 'archived',
+                    onClick: () => window.setLinkStatus(link.id, 'archived')
+                },
+                { type: 'divider' },
+                ...(isTrashed ? [{
+                    label: 'Restore',
+                    icon: 'fa-solid fa-rotate-left',
+                    variant: 'success',
+                    onClick: () => window.restoreLink(link.id)
+                }] : []),
+                {
+                    label: 'Delete',
+                    icon: 'fa-solid fa-trash',
+                    variant: 'danger',
+                    onClick: () => deleteSingleLink(link.id)
+                }
+            ];
+
+            openContextMenu(e, items, { ariaLabel: 'Bookmark Actions' });
+        };
+
+        window.handleFolderContextMenu = (e, colIdStr) => {
+            const isPinned = pinnedFolders.has(String(colIdStr));
+            openContextMenu(e, [
+                {
+                    label: isPinned ? 'Unpin Folder' : 'Pin Folder',
+                    icon: 'fa-solid fa-star',
+                    iconClass: isPinned ? 'text-amber-400' : 'text-gray-400',
+                    onClick: () => window.togglePinFolder(colIdStr)
+                },
+                { type: 'divider' },
+                {
+                    label: 'Rename Folder',
+                    icon: 'fa-solid fa-pen',
+                    variant: 'primary',
+                    onClick: () => window.renameFolder(colIdStr)
+                },
+                {
+                    label: 'Set Folder Icon',
+                    icon: 'fa-solid fa-image',
+                    iconClass: 'text-sky-500 dark:text-sky-400',
+                    onClick: () => window.setFolderIcon(colIdStr)
+                },
+                { type: 'divider' },
+                {
+                    label: 'Delete Folder',
+                    icon: 'fa-solid fa-trash',
+                    variant: 'danger',
+                    onClick: () => window.deleteFolder(colIdStr)
+                }
+            ], { ariaLabel: 'Folder Actions' });
+        };
+
+        document.getElementById('delete-link-btn').addEventListener('click', async () => {
+            const editId = document.getElementById('edit-link-id').value;
+            if (await deleteSingleLink(editId)) {
+                closeModal();
             }
         });
 

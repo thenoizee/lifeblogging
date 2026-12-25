@@ -30,6 +30,8 @@
     <link rel="stylesheet" href="/output.css">
     <link rel="modulepreload" href="/shared-nav.js">
     <link rel="modulepreload" href="/shared-dialog.js">
+    <link rel="modulepreload" href="/shared-context-menu.js">
+    <link rel="modulepreload" href="/shared-bulk-bar.js">
     <link rel="modulepreload" href="/version.js">
 <script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
@@ -1109,6 +1111,8 @@ import {
         import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, query, orderBy, limit, getDocs, writeBatch, where } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         
         import { AppNavigation } from '/shared-nav.js';
+        import { openContextMenu, closeContextMenu } from '/shared-context-menu.js';
+        import { showBulkBar, hideBulkBar } from '/shared-bulk-bar.js';
         import { APP_VERSION } from '/version.js';
         
         const firebaseConfig = { apiKey: "AIzaSyBL_FesZhiD3JQH8ftmDgTS8HBdVPL1cj8", authDomain: "sammy-7298f.firebaseapp.com", projectId: "sammy-7298f", storageBucket: "sammy-7298f.firebasestorage.app", messagingSenderId: "963185683535", appId: "1:963185683535:web:807df8941feba46c208e3a", measurementId: "G-JT1YF2ELN3" };
@@ -4493,72 +4497,49 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
             document.getElementById('confirm-modal').classList.remove('hidden');
         };
 
-        // --- UPDATED: Context Menu with Boundary Detection ---
+        // --- Context Menu (Standardised via /shared-context-menu.js) ---
         window.handleContextMenu = (e, taskId) => {
             e.preventDefault();
             contextMenuTaskId = taskId;
-            const menu = document.getElementById('context-menu');
-            
-            menu.style.opacity = '0';
-            menu.classList.remove('hidden');
-            menu.classList.add('flex');
-            
-            const rect = menu.getBoundingClientRect();
-            let x = Math.max(0, e.clientX);
-            let y = Math.max(0, e.clientY);
-            
-            if (x + rect.width > window.innerWidth) x -= rect.width;
-            if (y + rect.height > window.innerHeight) y -= rect.height;
-
-            menu.style.left = `${x}px`;
-            menu.style.top = `${y}px`;
-            menu.style.opacity = '1';
 
             const task = taskCache.find(t => t.id === taskId) || historyCache.find(t => t.id === taskId);
             if (!task) return;
 
             const isReadOnly = task.source === 'google_calendar' || task.kind === 'google_calendar';
-            
             if (isReadOnly) {
-                // STRICT WIPE: Only show Hide option for read-only events
-                menu.innerHTML = `
-                    <div class="px-4 py-3 text-[10px] text-gray-500 font-bold uppercase tracking-wider flex items-center gap-2">
-                        <i class="fa-solid fa-lock"></i> Read-Only Event
-                    </div>
-                    <div class="h-px bg-gray-700 my-1"></div>
-                    <button onclick="window.handleContextAction('hide')" class="text-left px-4 py-2 text-sm text-gray-400 hover:bg-gray-700 transition flex items-center gap-2">
-                        <i class="fa-solid fa-eye-slash text-xs w-4"></i> Hide Event
-                    </button>
-                `;
+                openContextMenu(e, [
+                    { type: 'label', text: 'Read-Only Event', icon: 'fa-solid fa-lock' },
+                    { type: 'divider' },
+                    { label: 'Hide Event', icon: 'fa-solid fa-eye-slash', variant: 'muted', onClick: () => window.handleContextAction('hide') }
+                ], { ariaLabel: 'Event Actions' });
                 return;
             }
 
-            // Restore Standard Menu
-            menu.innerHTML = `
-                <button onclick="window.handleContextAction('complete')" class="text-left px-4 py-2 text-sm text-green-400 hover:bg-green-900/20 transition flex items-center gap-2"><i class="fa-solid fa-check text-xs w-4"></i> Complete</button>
-                <div class="h-px bg-gray-700 my-1"></div>
-                <button onclick="window.handleContextAction('edit')" class="text-left px-4 py-2 text-sm text-gray-200 hover:bg-blue-600 hover:text-white transition flex items-center gap-2"><i class="fa-solid fa-pen text-xs w-4"></i> Edit</button>
-                <button onclick="window.handleContextAction('focus-now')" class="text-left px-4 py-2 text-sm text-gray-200 hover:bg-orange-600 hover:text-white transition flex items-center gap-2"><i class="fa-solid fa-bullseye text-xs w-4 text-orange-400"></i> Toggle Focus Now</button>
-                <div class="h-px bg-gray-700 my-1"></div>
-                <button onclick="window.handleContextAction('inbox')" class="text-left px-4 py-2 text-sm text-gray-200 hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-solid fa-inbox text-xs w-4 text-blue-400"></i> Move to Inbox</button>
-                <button onclick="window.handleContextAction('today')" class="text-left px-4 py-2 text-sm text-gray-200 hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-solid fa-calendar-day text-xs w-4 text-green-400"></i> Set to Today</button>
-                <button onclick="window.handleContextAction('tomorrow')" class="text-left px-4 py-2 text-sm text-gray-200 hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-solid fa-sun text-xs w-4 text-yellow-400"></i> Set to Tomorrow</button>
-                <div class="h-px bg-gray-700 my-1"></div>
-                <div class="px-3 py-1 text-[10px] font-bold text-gray-500 uppercase">Priority</div>
-                <button onclick="window.handleContextAction('priority-5')" class="text-left px-4 py-1.5 text-sm text-red-400 hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-solid fa-flag text-xs w-4"></i> High</button>
-                <button onclick="window.handleContextAction('priority-3')" class="text-left px-4 py-1.5 text-sm text-yellow-400 hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-solid fa-flag text-xs w-4"></i> Medium</button>
-                <button onclick="window.handleContextAction('priority-1')" class="text-left px-4 py-1.5 text-sm text-blue-400 hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-solid fa-flag text-xs w-4"></i> Low</button>
-                <button onclick="window.handleContextAction('priority-0')" class="text-left px-4 py-1.5 text-sm text-gray-400 hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-regular fa-flag text-xs w-4"></i> None</button>
-                <div class="h-px bg-gray-700 my-1"></div>
-                <button onclick="window.handleContextAction('${task.hidden ? 'unhide' : 'hide'}')" class="text-left px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2"><i class="fa-solid fa-eye-slash text-xs w-4"></i> ${task.hidden ? 'Unhide' : 'Hide'} Task</button>
-                <div class="h-px bg-gray-700 my-1"></div>
-                <button onclick="window.handleContextAction('delete')" class="text-left px-4 py-2 text-sm text-red-400 hover:bg-red-900/20 transition flex items-center gap-2"><i class="fa-solid fa-trash text-xs w-4"></i> Delete</button>
-            `;
-            
-            const completeBtn = menu.querySelector('button[onclick*="complete"]');
-            if (completeBtn && (task.repeatFlag || (task.recurrence && task.recurrence.rule))) {
-                completeBtn.innerHTML = '<i class="fa-solid fa-rotate-right text-xs w-4 text-blue-400"></i> Mark Session as Done';
-            }
+            const isRecurring = Boolean(task.repeatFlag || (task.recurrence && task.recurrence.rule));
+            const currentPriority = Number(task.priority || 0);
+
+            openContextMenu(e, [
+                isRecurring
+                    ? { label: 'Mark Session as Done', icon: 'fa-solid fa-rotate-right', iconClass: 'text-blue-500 dark:text-blue-400', variant: 'default', onClick: () => window.handleContextAction('complete') }
+                    : { label: 'Complete', icon: 'fa-solid fa-check', variant: 'success', onClick: () => window.handleContextAction('complete') },
+                { type: 'divider' },
+                { label: 'Edit', icon: 'fa-solid fa-pen', variant: 'primary', onClick: () => window.handleContextAction('edit') },
+                { label: 'Toggle Focus Now', icon: 'fa-solid fa-bullseye', iconClass: 'text-orange-500 dark:text-orange-400', variant: 'warning', onClick: () => window.handleContextAction('focus-now') },
+                { type: 'divider' },
+                { label: 'Move to Inbox', icon: 'fa-solid fa-inbox', iconClass: 'text-blue-500 dark:text-blue-400', onClick: () => window.handleContextAction('inbox') },
+                { label: 'Set to Today', icon: 'fa-solid fa-calendar-day', iconClass: 'text-green-500 dark:text-green-400', onClick: () => window.handleContextAction('today') },
+                { label: 'Set to Tomorrow', icon: 'fa-solid fa-sun', iconClass: 'text-yellow-500 dark:text-yellow-400', onClick: () => window.handleContextAction('tomorrow') },
+                { type: 'divider' },
+                { type: 'label', text: 'Priority' },
+                { label: 'High', icon: 'fa-solid fa-flag', textClass: 'text-red-600 dark:text-red-400', compact: true, active: currentPriority === 5, onClick: () => window.handleContextAction('priority-5') },
+                { label: 'Medium', icon: 'fa-solid fa-flag', textClass: 'text-yellow-600 dark:text-yellow-400', compact: true, active: currentPriority === 3, onClick: () => window.handleContextAction('priority-3') },
+                { label: 'Low', icon: 'fa-solid fa-flag', textClass: 'text-blue-600 dark:text-blue-400', compact: true, active: currentPriority === 1, onClick: () => window.handleContextAction('priority-1') },
+                { label: 'None', icon: 'fa-regular fa-flag', textClass: 'text-gray-500 dark:text-gray-400', compact: true, active: currentPriority === 0, onClick: () => window.handleContextAction('priority-0') },
+                { type: 'divider' },
+                { label: `${task.hidden ? 'Unhide' : 'Hide'} Task`, icon: 'fa-solid fa-eye-slash', variant: 'muted', onClick: () => window.handleContextAction(task.hidden ? 'unhide' : 'hide') },
+                { type: 'divider' },
+                { label: 'Delete', icon: 'fa-solid fa-trash', variant: 'danger', onClick: () => window.handleContextAction('delete') }
+            ], { ariaLabel: 'Task Actions' });
         };
 
         // --- ADD THESE NEW FUNCTIONS ---
@@ -4655,7 +4636,7 @@ window.toggleRepeatOptions = () => {
             const taskId = contextMenuTaskId;
             const task = taskCache.find(t => t.id === taskId);
             
-            document.getElementById('context-menu').classList.add('hidden');
+            closeContextMenu();
             if (!task) return;
 
             if (action === 'edit') {
@@ -5276,34 +5257,73 @@ const renderTaskCard = (task) => {
             if (lastSelectedId && lastSelectedId !== id) window.updateTaskCardDOM(lastSelectedId);
         };
         window.clearSelection = () => { selectedTasks.clear(); renderApp(); updateBulkToolbar(); };
-        const updateBulkToolbar = () => { 
-            const bar = document.getElementById('bulk-toolbar'); 
-            const count = document.getElementById('bulk-count'); 
-            count.textContent = selectedTasks.size; 
-            
-            // Populate dynamic project list into the bulk action dropdown
-            const bulkProjectSelect = document.getElementById('bulk-project-select');
-            if (bulkProjectSelect) {
-                const buildBulkOptions = (parentId = null, depth = 0) => {
-                    let options = '';
-                    Object.entries(projectMap).forEach(([pid, p]) => {
-                        const pParent = p.parentId || p.groupId || null;
-                        if (pParent == parentId && pid !== 'google_calendar') {
-                            const indent = '— '.repeat(depth);
-                            options += `<option value="${pid}">${indent}${escapeHtml(p.name)}</option>`;
-                            options += buildBulkOptions(pid, depth + 1);
-                        }
-                    });
-                    return options;
-                };
-                bulkProjectSelect.innerHTML = `<option value="" disabled selected>Move to List</option>` + buildBulkOptions(null, 0);
+        const updateBulkToolbar = () => {
+            if (selectedTasks.size === 0) {
+                hideBulkBar();
+                return;
             }
 
-            if (selectedTasks.size > 0) { 
-                bar.classList.remove('translate-y-24', 'opacity-0'); 
-            } else { 
-                bar.classList.add('translate-y-24', 'opacity-0'); 
-            } 
+            const projectOptions = [{ value: '', label: 'Move to List', disabled: true, selected: true }];
+            const buildBulkOptions = (parentId = null, depth = 0) => {
+                Object.entries(projectMap).forEach(([pid, p]) => {
+                    const pParent = p.parentId || p.groupId || null;
+                    if (pParent == parentId && pid !== 'google_calendar') {
+                        const indent = '— '.repeat(depth);
+                        projectOptions.push({ value: pid, label: `${indent}${p.name}` });
+                        buildBulkOptions(pid, depth + 1);
+                    }
+                });
+            };
+            buildBulkOptions(null, 0);
+
+            showBulkBar({
+                count: selectedTasks.size,
+                countLabel: 'Selected',
+                badgeClass: 'bg-blue-600',
+                bottomClass: 'bottom-6',
+                layout: 'vertical',
+                clearLabel: 'Cancel',
+                onClear: () => window.clearSelection(),
+                actions: [
+                    { label: 'Today', icon: 'fa-solid fa-calendar-day', iconClass: 'text-blue-500 dark:text-blue-400', title: 'Move to Today', onClick: () => window.bulkAction('today') },
+                    { label: 'Tomorrow', icon: 'fa-solid fa-sun', iconClass: 'text-yellow-500 dark:text-yellow-400', title: 'Move to Tomorrow', onClick: () => window.bulkAction('tomorrow') },
+                    { type: 'date', id: 'bulk-date-picker', label: 'Date', icon: 'fa-regular fa-calendar', title: 'Pick Date', onChange: (val) => val && window.bulkAction('specific', val) },
+                    { label: 'No Date', icon: 'fa-solid fa-calendar-xmark', variant: 'danger', title: 'Clear Date', onClick: () => window.bulkAction('nodate') },
+                    { type: 'divider' },
+                    { type: 'select', id: 'bulk-project-select', ariaLabel: 'Move to List', options: projectOptions, resetAfterChange: true, onChange: (val) => window.bulkAction('project', val) },
+                    {
+                        type: 'select',
+                        id: 'bulk-context-select',
+                        ariaLabel: 'Context',
+                        resetAfterChange: true,
+                        options: [
+                            { value: '', label: 'Context', disabled: true, selected: true },
+                            { value: 'inherit', label: 'Inherit' },
+                            { value: 'both', label: 'Uncategorised' },
+                            { value: 'work', label: 'Work' },
+                            { value: 'personal', label: 'Personal' }
+                        ],
+                        onChange: (val) => window.bulkAction('context', val)
+                    },
+                    {
+                        type: 'select',
+                        id: 'bulk-priority-select',
+                        ariaLabel: 'Priority',
+                        resetAfterChange: true,
+                        options: [
+                            { value: '', label: 'Priority', disabled: true, selected: true },
+                            { value: '5', label: 'High' },
+                            { value: '3', label: 'Medium' },
+                            { value: '1', label: 'Low' },
+                            { value: '0', label: 'None' }
+                        ],
+                        onChange: (val) => window.bulkAction('priority', val)
+                    },
+                    { type: 'divider' },
+                    { label: 'Done', icon: 'fa-solid fa-check-double', variant: 'success', title: 'Complete Tasks', onClick: () => window.bulkAction('complete') },
+                    { label: 'Trash', icon: 'fa-solid fa-trash', variant: 'danger', title: 'Delete', onClick: () => window.bulkAction('delete') }
+                ]
+            });
         };
 
         window.bulkAction = async (action, value = null) => { 
@@ -9253,9 +9273,6 @@ window.renderSidePaneChecklist = (task) => {
             els.content.innerHTML = html; 
         };
         window.addEventListener('click', (e) => {
-            if (!e.target.closest('.card') && !e.target.closest('#context-menu')) {
-                document.getElementById('context-menu')?.classList.add('hidden');
-            }
             if (!e.target.closest('#multi-project-dropdown-wrapper') && !e.target.closest('#multi-project-dropdown')) {
                 const md = document.getElementById('multi-project-dropdown');
                 if(md) md.classList.add('hidden');
@@ -9733,97 +9750,6 @@ window.closeReviewMode = () => {
 
 // Review Mode shortcuts are handled in the unified keyboard dispatcher above
     </script>
-
-    <div id="bulk-toolbar" class="fixed bottom-6 left-1/2 transform -translate-x-1/2 bg-white dark:bg-[#1f2937] text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-gray-600 shadow-2xl rounded-full px-6 py-3 flex items-center gap-4 z-50 transition-all duration-300 translate-y-24 opacity-0">
-        <div class="flex items-center gap-2 border-r border-gray-200 dark:border-gray-600 pr-4 mr-2"><span id="bulk-count" class="bg-blue-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">0</span><span class="text-sm font-bold text-gray-700 dark:text-gray-300">Selected</span></div>
-        
-        <button onclick="window.bulkAction('today')" class="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white flex flex-col items-center group" title="Move to Today"><i class="fa-solid fa-calendar-day text-lg group-hover:text-blue-500 transition"></i><span class="text-[10px] font-bold mt-1">Today</span></button>
-        <button onclick="window.bulkAction('tomorrow')" class="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white flex flex-col items-center group" title="Move to Tomorrow"><i class="fa-solid fa-sun text-lg group-hover:text-yellow-500 transition"></i><span class="text-[10px] font-bold mt-1">Tomorrow</span></button>
-        
-        <div class="relative group"><button onclick="document.getElementById('bulk-date-picker').showPicker()" class="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white flex flex-col items-center group" title="Pick Date"><i class="fa-regular fa-calendar text-lg group-hover:text-green-500 transition"></i><span class="text-[10px] font-bold mt-1">Date</span></button><input type="date" id="bulk-date-picker" onchange="window.bulkAction('specific', this.value)" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full"></div>
-        
-        <button onclick="window.bulkAction('nodate')" class="text-gray-500 dark:text-gray-400 hover:text-red-500 dark:hover:text-red-400 flex flex-col items-center group" title="Clear Date">
-            <i class="fa-solid fa-calendar-xmark text-lg transition"></i>
-            <span class="text-[10px] font-bold mt-1">No Date</span>
-        </button>
-
-        <div class="w-px h-8 bg-gray-200 dark:bg-gray-600 mx-1"></div>
-        
-        <select id="bulk-project-select" onchange="window.bulkAction('project', this.value)" class="bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-xs font-bold border border-gray-300 dark:border-gray-600 rounded-xl px-2 py-1.5 outline-none focus:border-purple-500 transition cursor-pointer max-w-[130px] truncate shadow-sm">
-            </select>
-
-        <select id="bulk-context-select" onchange="window.bulkAction('context', this.value); this.selectedIndex = 0;" class="bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-xs font-bold border border-gray-300 dark:border-gray-600 rounded-xl px-2 py-1.5 outline-none focus:border-blue-500 transition cursor-pointer max-w-[110px] shadow-sm">
-            <!-- Context categorisation selector for bulk updates -->
-            <option value="" disabled selected>Context</option>
-            <option value="inherit">Inherit</option>
-            <option value="both">Uncategorised</option>
-            <option value="work">Work</option>
-            <option value="personal">Personal</option>
-        </select>
-
-        <select id="bulk-priority-select" onchange="window.bulkAction('priority', this.value); this.selectedIndex = 0;" class="bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-xs font-bold border border-gray-300 dark:border-gray-600 rounded-xl px-2 py-1.5 outline-none focus:border-orange-500 transition cursor-pointer max-w-[90px] shadow-sm">
-            <option value="" disabled selected>Priority</option>
-            <option value="5">High</option>
-            <option value="3">Medium</option>
-            <option value="1">Low</option>
-            <option value="0">None</option>
-        </select>
-
-        <div class="w-px h-8 bg-gray-200 dark:bg-gray-600 mx-1"></div>
-
-        <button onclick="window.bulkAction('complete')" class="text-gray-500 dark:text-gray-400 hover:text-green-600 dark:hover:text-green-500 flex flex-col items-center group" title="Complete Tasks">
-            <i class="fa-solid fa-check-double text-lg transition"></i>
-            <span class="text-[10px] font-bold mt-1">Done</span>
-        </button>
-        <button onclick="window.bulkAction('delete')" class="text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-500 flex flex-col items-center group" title="Delete"><i class="fa-solid fa-trash text-lg transition"></i><span class="text-[10px] font-bold mt-1">Trash</span></button>
-        
-        <button onclick="window.clearSelection()" class="ml-2 text-xs font-bold text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white border border-gray-300 dark:border-gray-600 px-3 py-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 transition">Cancel</button>
-    </div>
-
-    <div id="context-menu" role="menu" class="fixed z-50 bg-white dark:bg-[#1f2937] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-gray-700 rounded-lg shadow-2xl py-1 w-48 hidden flex-col max-h-[90vh] overflow-y-auto">
-        <button role="menuitem" onclick="window.handleContextAction('complete')" class="text-left px-4 py-2 text-sm text-green-600 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/20 transition flex items-center gap-2">
-            <i class="fa-solid fa-check text-xs w-4"></i> Complete
-        </button>
-        <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
-        <button role="menuitem" onclick="window.handleContextAction('edit')" class="text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-blue-600 hover:text-white transition flex items-center gap-2">
-            <i class="fa-solid fa-pen text-xs w-4"></i> Edit
-        </button>
-        <button role="menuitem" onclick="window.handleContextAction('focus-now')" class="text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-orange-600 hover:text-white transition flex items-center gap-2">
-            <i class="fa-solid fa-bullseye text-xs w-4 text-orange-500 dark:text-orange-400"></i> Toggle Focus Now
-        </button>
-        <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
-        <button role="menuitem" onclick="window.handleContextAction('inbox')" class="text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
-            <i class="fa-solid fa-inbox text-xs w-4 text-blue-500 dark:text-blue-400"></i> Move to Inbox
-        </button>
-        <button role="menuitem" onclick="window.handleContextAction('today')" class="text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
-            <i class="fa-solid fa-calendar-day text-xs w-4 text-green-500 dark:text-green-400"></i> Set to Today
-        </button>
-        <button role="menuitem" onclick="window.handleContextAction('tomorrow')" class="text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
-            <i class="fa-solid fa-sun text-xs w-4 text-yellow-500 dark:text-yellow-400"></i> Set to Tomorrow
-        </button>
-        <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
-        <div class="px-3 py-1 text-[10px] font-bold text-gray-500 uppercase">Priority</div>
-        <button role="menuitem" onclick="window.handleContextAction('priority-5')" class="text-left px-4 py-1.5 text-sm text-red-600 dark:text-red-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
-            <i class="fa-solid fa-flag text-xs w-4"></i> High
-        </button>
-        <button role="menuitem" onclick="window.handleContextAction('priority-3')" class="text-left px-4 py-1.5 text-sm text-yellow-600 dark:text-yellow-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
-            <i class="fa-solid fa-flag text-xs w-4"></i> Medium
-        </button>
-        <button role="menuitem" onclick="window.handleContextAction('priority-1')" class="text-left px-4 py-1.5 text-sm text-blue-600 dark:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
-            <i class="fa-solid fa-flag text-xs w-4"></i> Low
-        </button>
-        <button role="menuitem" onclick="window.handleContextAction('priority-0')" class="text-left px-4 py-1.5 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
-            <i class="fa-regular fa-flag text-xs w-4"></i> None
-        </button>
-        <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
-        <button role="menuitem" onclick="window.handleContextAction('hide')" class="text-left px-4 py-2 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition flex items-center gap-2">
-            <i class="fa-solid fa-eye-slash text-xs w-4"></i> Hide Task
-        </button>
-        <div class="h-px bg-gray-200 dark:bg-gray-700 my-1"></div>
-        <button role="menuitem" onclick="window.handleContextAction('delete')" class="text-left px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition flex items-center gap-2">
-            <i class="fa-solid fa-trash text-xs w-4"></i> Delete
-        </button>
-    </div>
 
     <div id="zen-overlay" class="fixed inset-0 z-[100005] hidden opacity-0 flex flex-col items-center justify-center p-4 md:p-8 bg-[#111827] text-center select-none overflow-y-auto custom-scrollbar">
     <div class="absolute top-6 right-6">

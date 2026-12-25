@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.33.0-alpha",
+    date: "2026-12-25",
+    changes: [
+        "In Suite-Wide Shared Context Menu (/shared-context-menu.js): Extracted TaskTrackr's floating right-click menu as the ecosystem standard via openContextMenu() and closeContextMenu() with full light/dark mode contrast, role='menu'/'menuitem' ARIA semantics, viewport boundary clamping/flipping, Escape/scroll/resize/outside-click dismissal, and arrow-key navigation; migrated TaskTrackr (fixing light-mode contrast and role='menuitem' on dynamically rendered task menus) and RouteTrackr (replacing the Leaflet L.popup() map menu); and added right-click context menus to LinkTrackr bookmark cards/rows (handleLinkContextMenu(): Open, Copy URL, Edit, Move to Folder, Send to TaskTrackr, Status, Restore, Delete) and sidebar folders (handleFolderContextMenu(): Pin/Unpin, Rename, Set Icon, Delete).",
+        "In Suite-Wide Shared Bulk Action Bar (/shared-bulk-bar.js): Created a unified, light/dark-adaptive, mobile-safe floating bottom bulk bar via showBulkBar() and hideBulkBar() featuring horizontal icon+label action pills (with a vertical layout fallback for dense toolbars like TaskTrackr), smooth slide-up/down transitions, Escape-key clearing, and horizontal scroll safety on narrow screens; migrated all 9 bulk-enabled apps—TaskTrackr, FoodTrackr, LinkTrackr, BookTrackr, PlantTrackr, RecipeManagr, HydrationTrackr, Analyser, and MoneyManagr (both Ledger and Inbox bulk flows)—registered both shared modules in www/sw.js (v2.1.2), rebuilt www/output.css, and bumped www/version.js to v18.33.0-alpha."
+    ]
+},
+    {
     version: "v18.32.0-alpha",
     date: "2026-12-25",
     changes: [

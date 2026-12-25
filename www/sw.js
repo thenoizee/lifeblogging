@@ -1,6 +1,6 @@
 // Automatically grab the version from the registration URL (e.g., sw.js?v=1.2.0)
 const urlParams = new URL(self.location).searchParams;
-const LATEST_VERSION = urlParams.get('v') || "2.1.1";
+const LATEST_VERSION = urlParams.get('v') || "2.1.2";
 
 console.log(`[sw.js] 🟢 Booting up Service Worker v${LATEST_VERSION}`);
 
@@ -30,6 +30,8 @@ const urlsToCache = [
   '/output.css',
   '/version.js',
   '/shared-dialog.js',
+  '/shared-context-menu.js',
+  '/shared-bulk-bar.js',
   '/shared-nav.js',
   '/manifest.json',
   '/icons/icon-192x192.png',

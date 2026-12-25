@@ -30,6 +30,7 @@
     <meta name="theme-color" content="#0891b2">
     <link rel="stylesheet" href="/output.css">
     <link rel="modulepreload" href="/shared-nav.js">
+    <link rel="modulepreload" href="/shared-bulk-bar.js">
     <link rel="modulepreload" href="/shared-dialog.js">
     <link rel="modulepreload" href="/version.js">
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
@@ -286,15 +287,6 @@
                     <!-- Chart -->
                     <div class="w-full h-64 sm:h-72 mb-6"><canvas id="history-chart"></canvas></div>
 
-                    <!-- Bulk Actions Bar -->
-                    <div id="bulk-actions-bar" class="hidden mb-3 p-3 rounded-xl bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 flex items-center justify-between gap-3">
-                        <span class="text-xs font-bold text-blue-700 dark:text-blue-300"><span id="bulk-selected-count">0</span> selected</span>
-                        <div class="flex gap-2">
-                            <button type="button" id="bulk-clear-btn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 cursor-pointer">Clear</button>
-                            <button type="button" id="bulk-delete-btn" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white cursor-pointer"><i class="fa-solid fa-trash mr-1"></i>Delete Selected</button>
-                        </div>
-                    </div>
-
                     <div class="flex items-center justify-between mb-2">
                         <h3 class="font-bold text-base">Detailed Logs</h3>
                         <span id="hist-log-count" class="text-xs text-gray-400"></span>
@@ -437,6 +429,7 @@
     <script type="module">
         import { APP_VERSION } from '/version.js';
         import { AppNavigation } from '/shared-nav.js';
+        import { showBulkBar, hideBulkBar } from '/shared-bulk-bar.js';
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { initializeAuth, browserLocalPersistence, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, setDoc, onSnapshot, collection, addDoc, query, Timestamp, writeBatch, deleteDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
@@ -921,9 +914,39 @@
             document.getElementById('hist-log-count').textContent = `${filteredLogs.length} entries`;
 
             const updateBulkBar = () => {
-                const bar = document.getElementById('bulk-actions-bar');
-                document.getElementById('bulk-selected-count').textContent = selectedHistoryIds.size;
-                bar.classList.toggle('hidden', selectedHistoryIds.size === 0);
+                if (selectedHistoryIds.size === 0) {
+                    hideBulkBar();
+                    return;
+                }
+                showBulkBar({
+                    count: selectedHistoryIds.size,
+                    countLabel: 'selected',
+                    badgeClass: 'bg-blue-600',
+                    clearLabel: 'Clear',
+                    onClear: () => { selectedHistoryIds.clear(); renderHistory(); },
+                    actions: [
+                        {
+                            label: 'Delete Selected',
+                            icon: 'fa-solid fa-trash',
+                            variant: 'danger',
+                            onClick: async () => {
+                                if (selectedHistoryIds.size === 0) return;
+                                if (!(await window.appConfirm(`Delete ${selectedHistoryIds.size} selected entries?`, 'Bulk Delete', 'Delete', true))) return;
+                                const batch = writeBatch(db);
+                                selectedHistoryIds.forEach(id => {
+                                    const log = globalLogs.find(l => l.id === id);
+                                    if (!log) return;
+                                    const col = log.isLegacy ? LEGACY_COLLECTION : DB_COLLECTION;
+                                    batch.delete(doc(db, `users/${currentUser.uid}/${col}`, id));
+                                });
+                                await batch.commit();
+                                selectedHistoryIds.clear();
+                                hideBulkBar();
+                                showToast('Selected entries deleted');
+                            }
+                        }
+                    ]
+                });
             };
             updateBulkBar();
 
@@ -1195,22 +1218,6 @@
         document.getElementById('close-edit-btn').onclick = closeEditModal;
         document.getElementById('edit-log-modal').onclick = (e) => { if (e.target.id === 'edit-log-modal') closeEditModal(); };
         window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeEditModal(); });
-
-        document.getElementById('bulk-clear-btn').onclick = () => { selectedHistoryIds.clear(); renderHistory(); };
-        document.getElementById('bulk-delete-btn').onclick = async () => {
-            if (selectedHistoryIds.size === 0) return;
-            if (!(await window.appConfirm(`Delete ${selectedHistoryIds.size} selected entries?`, 'Bulk Delete', 'Delete', true))) return;
-            const batch = writeBatch(db);
-            selectedHistoryIds.forEach(id => {
-                const log = globalLogs.find(l => l.id === id);
-                if (!log) return;
-                const col = log.isLegacy ? LEGACY_COLLECTION : DB_COLLECTION;
-                batch.delete(doc(db, `users/${currentUser.uid}/${col}`, id));
-            });
-            await batch.commit();
-            selectedHistoryIds.clear();
-            showToast('Selected entries deleted');
-        };
 
         // --- UI LISTENERS ---
         document.getElementById('toggle-manual-btn').onclick = () => {

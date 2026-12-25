@@ -28,6 +28,7 @@
     <link rel="icon" href="/favicons/chart-line.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/output.css">
     <link rel="modulepreload" href="/shared-nav.js">
+    <link rel="modulepreload" href="/shared-bulk-bar.js">
     <link rel="modulepreload" href="/shared-dialog.js">
     <link rel="modulepreload" href="/version.js">
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
@@ -723,24 +724,6 @@ legend {
                 </div>
             </div>
 
-            <!-- Bulk Actions Bar -->
-            <div id="bulk-actions-container" class="mb-4 p-3 sm:p-4 bg-indigo-50 dark:bg-indigo-900/40 border border-indigo-200 dark:border-indigo-700 rounded-xl hidden">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div class="flex items-center justify-between sm:justify-start gap-3">
-                        <div>
-                            <h3 class="text-sm sm:text-base font-bold text-indigo-900 dark:text-indigo-100">Bulk Actions</h3>
-                            <p class="text-xs sm:text-sm text-indigo-700 dark:text-indigo-200"><span id="selected-count">0</span> items selected</p>
-                        </div>
-                        <button type="button" id="bulk-select-all-cards-btn" class="sm:hidden text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300">Select Page</button>
-                    </div>
-                    <div class="flex flex-wrap gap-2">
-                        <button id="bulk-edit-tags-btn" class="flex-1 sm:flex-none bg-indigo-600 text-white font-semibold py-2 px-3 sm:px-4 rounded-xl hover:bg-indigo-700 text-xs sm:text-sm"><i class="fa-solid fa-tags mr-1.5"></i>Edit Tags</button>
-                        <button id="bulk-delete-btn" class="flex-1 sm:flex-none bg-rose-600 text-white font-semibold py-2 px-3 sm:px-4 rounded-xl hover:bg-rose-700 text-xs sm:text-sm"><i class="fa-solid fa-trash-can mr-1.5"></i>Delete</button>
-                        <button id="clear-selection-btn" class="flex-1 sm:flex-none bg-slate-500 text-white font-semibold py-2 px-3 sm:px-4 rounded-xl hover:bg-slate-600 text-xs sm:text-sm"><i class="fa-solid fa-times-circle mr-1.5"></i>Clear</button>
-                    </div>
-                </div>
-            </div>
-
             <!-- Card View Container (Mobile Default & Optional Desktop) -->
             <div id="data-cards-container" class="hidden grid grid-cols-1 md:grid-cols-2 gap-3"></div>
 
@@ -1239,6 +1222,7 @@ legend {
 <script type="module">
     import { APP_VERSION } from '/version.js';
     import { AppNavigation } from '/shared-nav.js';
+    import { showBulkBar, hideBulkBar } from '/shared-bulk-bar.js';
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { initializeAuth, browserLocalPersistence, onAuthStateChanged, GoogleAuthProvider, // Add this
             signInWithPopup      // Add this
@@ -1697,7 +1681,6 @@ legend {
     const tableResultsSummary = document.getElementById('table-results-summary');
     const activeFilterBadge = document.getElementById('active-filter-badge');
     const clearAllFiltersBtn = document.getElementById('clear-all-filters-btn');
-    const bulkSelectAllCardsBtn = document.getElementById('bulk-select-all-cards-btn');
 
     // Modals
     const dataModal = document.getElementById('data-modal');
@@ -1737,12 +1720,7 @@ legend {
     const deleteTagName = document.getElementById('delete-tag-name');
     const confirmDeleteTagBtn = document.getElementById('confirm-delete-tag-btn');
     const cancelDeleteTagBtn = document.getElementById('cancel-delete-tag-btn');
-    // Bulk action elements
-    const bulkActionsContainer = document.getElementById('bulk-actions-container');
-    const bulkEditTagsBtn = document.getElementById('bulk-edit-tags-btn');
-    const bulkDeleteBtn = document.getElementById('bulk-delete-btn');
-    const clearSelectionBtn = document.getElementById('clear-selection-btn');
-    const selectedCountSpan = document.getElementById('selected-count');
+    // Bulk action elements (handled by /shared-bulk-bar.js)
     const bulkEditModal = document.getElementById('bulk-edit-modal');
     const closeBulkEditModal = document.getElementById('close-bulk-edit-modal');
     const cancelBulkEditBtn = document.getElementById('cancel-bulk-edit-btn');
@@ -1802,22 +1780,19 @@ toggleFilterBtn.addEventListener('click', () => {
 
 // --- Bulk Action Event Listeners ---
 
-    // Clear Selection
-    clearSelectionBtn.addEventListener('click', () => {
+    function clearAnalyserSelection() {
         selectedDataPointIds.clear();
         lastSelectedIndex = -1;
         renderDataTable();
-    });
+    }
 
-    // Open Bulk Edit Tags Modal
-    bulkEditTagsBtn.addEventListener('click', () => {
+    function openAnalyserBulkTags() {
         bulkEditCount.textContent = selectedDataPointIds.size;
         bulkAddTagsInput.value = '';
         bulkRemoveTagsInput.value = '';
-        // CRITICAL: Remove hidden class before showing
         bulkEditModal.classList.remove('hidden');
         bulkEditModal.style.display = 'flex';
-    });
+    }
 
     // Close Bulk Edit Modal
     closeBulkEditModal.addEventListener('click', () => hideModal(bulkEditModal));
@@ -1868,13 +1843,11 @@ toggleFilterBtn.addEventListener('click', () => {
         renderDataTable();
     });
 
-    // Open Bulk Delete Modal
-    bulkDeleteBtn.addEventListener('click', () => {
+    function openAnalyserBulkDelete() {
         bulkDeleteCount.textContent = selectedDataPointIds.size;
-        // CRITICAL: Remove hidden class before showing
         bulkDeleteModal.classList.remove('hidden');
         bulkDeleteModal.style.display = 'flex';
-    });
+    }
 
     // Close Bulk Delete Modal
     closeBulkDeleteModal.addEventListener('click', () => hideModal(bulkDeleteModal));
@@ -3345,12 +3318,32 @@ toggleFilterBtn.addEventListener('click', () => {
     
     function updateBulkActionsVisibility() {
         const count = selectedDataPointIds.size;
-        selectedCountSpan.textContent = count;
-        if (count > 0) {
-            bulkActionsContainer.classList.remove('hidden');
-        } else {
-            bulkActionsContainer.classList.add('hidden');
+        if (count <= 0) {
+            hideBulkBar();
+            return;
         }
+        showBulkBar({
+            count,
+            countLabel: 'selected',
+            badgeClass: 'bg-indigo-600',
+            selectAllLabel: 'Select Page',
+            onSelectAll: () => {
+                const checkboxes = document.querySelectorAll('.bulk-item-checkbox');
+                const allChecked = checkboxes.length > 0 && Array.from(checkboxes).every(cb => cb.checked);
+                checkboxes.forEach(cb => {
+                    cb.checked = !allChecked;
+                    if (!allChecked) selectedDataPointIds.add(cb.dataset.id);
+                    else selectedDataPointIds.delete(cb.dataset.id);
+                });
+                updateBulkActionsVisibility();
+            },
+            clearLabel: 'Clear',
+            onClear: clearAnalyserSelection,
+            actions: [
+                { label: 'Edit Tags', icon: 'fa-solid fa-tags', variant: 'accent', onClick: openAnalyserBulkTags },
+                { label: 'Delete', icon: 'fa-solid fa-trash-can', variant: 'danger', onClick: openAnalyserBulkDelete }
+            ]
+        });
     }
 
     /**
@@ -4546,19 +4539,6 @@ function formatLabel(str) {
         viewModeTableBtn.addEventListener('click', () => {
             dataViewMode = 'table';
             renderDataTable();
-        });
-    }
-
-    if (bulkSelectAllCardsBtn) {
-        bulkSelectAllCardsBtn.addEventListener('click', () => {
-            const checkboxes = document.querySelectorAll('#data-cards-container .bulk-item-checkbox');
-            const allChecked = checkboxes.length > 0 && Array.from(checkboxes).every(cb => cb.checked);
-            checkboxes.forEach(cb => {
-                cb.checked = !allChecked;
-                if (!allChecked) selectedDataPointIds.add(cb.dataset.id);
-                else selectedDataPointIds.delete(cb.dataset.id);
-            });
-            updateBulkActionsVisibility();
         });
     }
 
