@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.25.0-alpha",
+    date: "2026-12-24",
+    changes: [
+        "In TaskTrackr (Active Card Highlight, Unified Side-Pane & Modal Styling, Inline Editing, Nav Search & Unified Shortcuts): Added .card.active-in-pane styling (primary border, focus ring, light/dark tint, and a 4px left accent bar) wired into renderTaskCard(), openSidePane(), and closeSidePane() so the task currently open in the right details pane is unmistakably highlighted in the middle list (for both native tasks and synced Google Calendar events); redesigned #side-pane and .side-pane-desktop to match #project-sidebar (bg-white dark:bg-[#1f2937], lg:rounded-2xl, lg:border border-gray-200 dark:border-gray-700, lg:shadow-2xl, h-[57px] header, grouped properties card, light/dark tag pills, and matching footer buttons) and updated #pomo-widget and #review-modal controls for consistent light/dark theming; added inline due date/time editing (toggleSidePaneDateEditor(), saveSidePaneDate()), inline tag adding/removing (renderSidePaneTags(), addSidePaneTag(), removeSidePaneTag()), and an inline side-pane subtask input (addSidePaneSubtask()) in #side-pane; upgraded the existing #nav-search-input & handleSearch() (single 120ms debounce, window._suppressCardFade, Escape-to-clear, Ctrl/Cmd+K focus shortcut, and tag matching alongside title/notes in getFilteredTasks()); and consolidated the three document keydown listeners into one unified shortcut dispatcher with smooth scrollIntoView({ block: 'nearest' }) and desktop side-pane syncing on J/K navigation (plus Enter to open). Rebuilt www/output.css and bumped www/version.js to v18.25.0-alpha."
+    ]
+},
+    {
     version: "v18.24.0-alpha",
     date: "2026-12-24",
     changes: [
