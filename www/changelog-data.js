@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.26.0-alpha",
+    date: "2026-12-25",
+    changes: [
+        "In LinkTrackr (Hierarchical Folder Picker, Static Desktop Shell, Live Dual Counts & Drag/Rename QoL): Replaced the flat <select> folder dropdowns across the Add/Edit Link modal (#field-collection-btn), floating Bulk Action Bar (#bulk-move-btn), and Triage cards with a reusable Google Drive / Canva-style hierarchical folder picker modal (#folder-picker-modal, openFolderPicker()) featuring nested indentation with vertical guide lines, folder icons/colours/covers, expand/collapse chevrons, Expand All / Collapse All controls, auto-expanded ancestor paths for the current selection, a Pinned quick-pick section, and instant search filtering; locked the desktop (>= 1024px) layout to 100dvh flex-column with zero outer viewport scrollbar so the Top Sync & Action Bar and Breadcrumbs + View Controls stay static while #library-sidebar, #library-scroll-area, and #tab-content-inbox scroll independently; updated folder rows, pinned folders, All bookmarks, subfolder cards, #library-result-count, and folder picker rows to always display both live folder and item counts (getSubfolderCount(), getFolderItemCount() from linksCache, formatDualCountCompact()) so local moves/deletes update counts immediately; smoothed bookmark drag-and-drop by removing the competing document drag listener, positioning #drag-ghost-live with GPU-composited translate3d() via requestAnimationFrame, and ignoring child-element dragleave events on folder drop targets; and fixed renameFolder() and renameTagGlobal() appPrompt() arguments so existing folder and tag names pre-populate in the rename input. Rebuilt www/output.css and bumped www/version.js to v18.26.0-alpha."
+    ]
+},
+    {
     version: "v18.25.0-alpha",
     date: "2026-12-24",
     changes: [
