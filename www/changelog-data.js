@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.29.0-alpha",
+    date: "2026-12-25",
+    changes: [
+        "In LinkTrackr (Card UX, Multi-Selection, Drag Ghost Target Pill, Top-Bar Filters, Path Navigation & Render Performance): Redesigned Library and List cards in www/linktrackr/index.html (renderLinkCard()) so cards are always draggable, clicking anywhere on a card selects it (handleLinkCardClick() with Ctrl/Cmd toggle, Shift+click range selection via applySelectionRange(), Ctrl/Cmd+A select all, and Escape to clear), and footer actions clearly show 'Copy URL', 'To TaskTrackr' (with tooltip explaining it creates a 'Read: ...' task in TaskTrackr Inbox and marks the link Reading), 'In TaskTrackr' badges, and a prominent 'Open' button; fixed #drag-ghost-target visibility and wrapping so dragging bookmarks or folders displays a cursor-aligned ghost with a full-name 'Moving into <folder>' green pill and flicker-free drop highlighting (activeDropEl); removed truncation on folder names across Collections, Pinned Folders, Recent Folders, and main-pane Subfolder cards so long folder titles display in full; upgraded the Collections tree with vertical guide lines, aligned expand/collapse chevrons, level contrast, and floating hover action overlays that don't shift row layout; moved smart filters from the sidebar into a compact single-line top-bar pill strip (#smart-views-list: Favs, Highlights, Notes, Links, Articles, Images, Videos, Untagged, Dupes, Broken, Tasks) above the view controls and full-width Back / Forward / Up + Breadcrumbs path bar (#nav-back-btn, #nav-forward-btn, #nav-up-btn with viewHistory, Alt+Arrow shortcuts, and drop-to-parent on Up); added a Recent Folders sidebar strip (#recent-folders-section, recordRecentFolder(), renderRecentFolders()), tree controls next to Collections (Locate #tree-locate-btn, Expand All #tree-expand-all-btn, Collapse All #tree-collapse-all-btn), a clickable Breadcrumb Sibling Switcher (#breadcrumb-sibling-menu, toggleBreadcrumbSiblings()) on › separators, and a collapsible Subfolders section (#subfolder-cards-wrap, toggleSubfoldersCollapse()); and reduced redundant redraws via requestAnimationFrame-coalesced scheduleRender(), inactive-tab dirty tracking, 90ms debounced search, and cached-rect marquee selection. Bumped www/version.js to v18.29.0-alpha."
+    ]
+},
+    {
     version: "v18.28.0-alpha",
     date: "2026-12-25",
     changes: [
