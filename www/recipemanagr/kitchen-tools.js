@@ -620,18 +620,22 @@ function calculateRoastPlan() {
 }
 
 function playBeep() {
+    if (typeof window.playTimerSound === 'function') {
+        window.playTimerSound();
+        return;
+    }
     try {
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(880, ctx.currentTime);
-        gain.gain.setValueAtTime(0.15, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(1760, ctx.currentTime);
+        gain.gain.setValueAtTime(0.75, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start();
-        osc.stop(ctx.currentTime + 0.6);
+        osc.stop(ctx.currentTime + 0.52);
     } catch (e) { /* ignore audio errors */ }
 }
 
@@ -649,6 +653,17 @@ function startRoastTimer(phase, minutes) {
     timerState.totalSec = Math.max(1, Math.round(minutes * 60));
     timerState.remainingSec = timerState.totalSec;
     timerState.running = true;
+
+    const labels = { sear: 'Phase 1: High-Heat Sear', roast: 'Phase 2: Main Roast', rest: 'Resting & Gravy' };
+    if (window.timerManager && typeof window.timerManager.start === 'function') {
+        timerState.hubTimerId = window.timerManager.start({
+            label: `${Math.round(minutes)}m ${phase}`,
+            millis: timerState.totalSec * 1000,
+            timerKey: 'roast_calc_timer',
+            stepSection: 'Roast Calculator',
+            stepText: labels[phase] || 'Roast timer'
+        });
+    }
 
     timerState.intervalId = setInterval(() => {
         if (!timerState.running) return;
@@ -668,6 +683,10 @@ function startRoastTimer(phase, minutes) {
 function toggleRoastTimer() {
     if (!timerState.activePhase) return;
     timerState.running = !timerState.running;
+    if (window.timerManager && timerState.hubTimerId) {
+        if (timerState.running) window.timerManager.resume(timerState.hubTimerId);
+        else window.timerManager.pause(timerState.hubTimerId);
+    }
     updateTimerDisplay();
 }
 
@@ -677,6 +696,10 @@ function stopRoastTimer() {
     timerState.activePhase = null;
     timerState.running = false;
     timerState.remainingSec = 0;
+    if (window.timerManager && timerState.hubTimerId) {
+        window.timerManager.dismiss(timerState.hubTimerId);
+        timerState.hubTimerId = null;
+    }
     updateTimerDisplay();
 }
 

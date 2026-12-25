@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.28.0-alpha",
+    date: "2026-12-25",
+    changes: [
+        "In RecipeManagr (Kitchen Timers Hub, Loud Alarm Audio & Seamless Multi-Recipe Workflow): Overhauled window.timerManager in www/recipemanagr/index.html and replaced the stacked timer pills with a single compact, clickable floating pill (#floating-timer-dock, shown whenever at least one timer is active) plus a 1-tap Silence button when ringing; clicking the pill opens the Kitchen Timers hub (#timer-hub-modal) displaying all running, paused, and finished timers with the full step instruction text, step number/section, a clickable recipe link (goToRecipe()) that jumps straight back to the recipe, Pause/Resume, +1m, Restart, per-timer Sound On/Off, global mute (#timer-hub-mute-btn), Test alarm button, and + Quick timer presets (1m, 3m, 5m, 10m, 15m, Custom); upgraded playTimerSound() / playBeep() in www/recipemanagr/index.html and www/recipemanagr/kitchen-tools.js to a loud 4-pulse square/triangle kitchen alarm (1760–2349 Hz) routed through a DynamicsCompressorNode with mobile AudioContext unlocking on start and 2.5s repeat alerts; wired Recipe Detail, Cook Mode, and Roast Calculator timers to attachButton() so live countdowns re-sync when reopening recipes or switching steps; added a persistent 'Open:' recipes quick-switcher bar (#open-recipes-bar, renderOpenRecipesBar()) backed by localStorage so open recipes stay 1 tap away outside the modal, a '+ Add Tab' button in the recipe modal tab bar, a Cook Mode recipe switcher (#cook-recipe-switcher) for flipping between open recipes mid-cook, and tap-to-check-off step numbers (.step-check-btn) in Recipe Detail view. Bumped www/version.js to v18.28.0-alpha."
+    ]
+},
+    {
     version: "v18.27.0-alpha",
     date: "2026-12-25",
     changes: [
