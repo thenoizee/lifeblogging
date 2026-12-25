@@ -1536,7 +1536,7 @@ import { AppNavigation } from '/shared-nav.js'; // Add this line
       import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
       import { initializeAuth, browserLocalPersistence, signInWithEmailAndPassword, onAuthStateChanged, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
       // Added initializeFirestore, persistentLocalCache, persistentMultipleTabManager, and where for limiting queries
-      import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, addDoc, Timestamp, doc, deleteDoc, updateDoc, getDocs, setDoc, writeBatch, query, orderBy, onSnapshot, where } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+      import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, addDoc, Timestamp, doc, deleteDoc, updateDoc, getDocs, setDoc, writeBatch, query, orderBy, onSnapshot, where, limit, deleteField } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
       // --- Firebase Config ---
       const firebaseConfig = {
@@ -1583,6 +1583,8 @@ import { AppNavigation } from '/shared-nav.js'; // Add this line
           lensesRight: [],
           lensLogs: [], // NEW
           groomingLogs: [],
+          groomingLatest: {},
+          groomingBackfilled: false,
           eyeHealth: { lastExam: null, lastContactCheck: null },
           dentalHealth: { nextDentist: null, nextOrtho: null },
           allTags: new Set(),
@@ -1620,6 +1622,7 @@ import { AppNavigation } from '/shared-nav.js'; // Add this line
               lensesRight: null,
               lensLogs: null, // NEW
               grooming: null,
+              groomingLatest: null,
               eyeHealth: null,
               dentalHealth: null
           }
@@ -2127,10 +2130,9 @@ window.addEventListener('app-logout-request', () => {
 
     // 3. Grooming Status Card (Teal Update)
     const getDaysSince = (logs, type) => {
-        const typeLogs = logs.filter(l => l.type === type).sort((a,b) => b.date.seconds - a.date.seconds);
-        if (!typeLogs.length) return 'N/A';
-        const lastDate = new Date(typeLogs[0].date.seconds * 1000);
-        const diff = Math.floor((new Date().setHours(0,0,0,0) - lastDate.setHours(0,0,0,0)) / (1000 * 60 * 60 * 24));
+        const lastDate = getLatestGroomingDate(type, logs);
+        if (!lastDate) return 'N/A';
+        const diff = Math.floor((new Date().setHours(0,0,0,0) - new Date(lastDate).setHours(0,0,0,0)) / (1000 * 60 * 60 * 24));
         return diff === 0 ? 'Today' : `${diff} days ago`;
     };
 
@@ -2807,12 +2809,70 @@ const renderEyeHealth = () => {
     }
 };
 
+const GROOMING_TRACKED_TYPES = [
+    'Haircut', 'Nail Trim', 'Beard', 'Ears', 'Shower',
+    'Skincare', 'Teeth/Floss', 'Body Hair', 'Eyebrows', 'Brush Head'
+];
+
+const toJsDate = (val) => {
+    if (!val) return null;
+    if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val;
+    if (typeof val.toDate === 'function') return val.toDate();
+    if (typeof val.seconds === 'number') return new Date(val.seconds * 1000);
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d;
+};
+
+const getLatestGroomingDate = (type, logs = appState.groomingLogs) => {
+    const summaryDate = toJsDate(appState.groomingLatest?.[type]);
+    const typeLogs = (logs || []).filter(l => l.type === type && l.date).sort((a, b) => b.date.seconds - a.date.seconds);
+    const logDate = typeLogs.length ? toJsDate(typeLogs[0].date) : null;
+    if (summaryDate && logDate) return summaryDate >= logDate ? summaryDate : logDate;
+    return summaryDate || logDate || null;
+};
+
+const syncGroomingLatestForType = async (userId, type) => {
+    if (!userId || !type) return;
+    try {
+        const latestQ = query(
+            collection(db, `users/${userId}/grooming_logs`),
+            where('type', '==', type),
+            orderBy('date', 'desc'),
+            limit(1)
+        );
+        const snap = await getDocs(latestQ);
+        const latestDocRef = doc(db, 'users', userId, 'settings', 'grooming_latest');
+        if (!snap.empty) {
+            const latestTs = snap.docs[0].data().date;
+            await setDoc(latestDocRef, {
+                lastByType: { [type]: latestTs },
+                updatedAt: Timestamp.now()
+            }, { merge: true });
+        } else {
+            await setDoc(latestDocRef, {
+                lastByType: { [type]: deleteField() },
+                updatedAt: Timestamp.now()
+            }, { merge: true });
+        }
+    } catch (err) {
+        console.warn(`Failed to sync latest grooming for ${type}:`, err);
+    }
+};
+
 const handleLogGrooming = async (type) => {
     try {
+        const nowTs = Timestamp.now();
         await addDoc(collection(db, `users/${appState.user.uid}/grooming_logs`), {
             type,
-            date: Timestamp.now()
+            date: nowTs
         });
+        const currentLatest = toJsDate(appState.groomingLatest?.[type]);
+        if (!currentLatest || nowTs.toDate() >= currentLatest) {
+            await setDoc(doc(db, 'users', appState.user.uid, 'settings', 'grooming_latest'), {
+                lastByType: { [type]: nowTs },
+                updatedAt: nowTs
+            }, { merge: true });
+        }
         showMessage(`Logged ${type}!`, "success");
     } catch (err) {
         showMessage("Error logging: " + err.message, "error");
@@ -3167,31 +3227,22 @@ const renderGrooming = () => {
     // Sort logs descending
     const logs = [...appState.groomingLogs].sort((a, b) => b.date.seconds - a.date.seconds);
     
-    // Find latest entries for each type
-    const lastHaircut = logs.find(l => l.type === 'Haircut');
-    const lastNailTrim = logs.find(l => l.type === 'Nail Trim');
-    const lastBeard = logs.find(l => l.type === 'Beard');
-    const lastEars = logs.find(l => l.type === 'Ears');
-    const lastShower = logs.find(l => l.type === 'Shower');
-    const lastSkincare = logs.find(l => l.type === 'Skincare');
-    const lastTeeth = logs.find(l => l.type === 'Teeth/Floss');
-    const lastBodyHair = logs.find(l => l.type === 'Body Hair');
-    const lastEyebrows = logs.find(l => l.type === 'Eyebrows');
-    const lastBrushHead = logs.find(l => l.type === 'Brush Head');
+    // Update Display Cards using latest summary + historical logs
+    const formatLatestDate = (type) => {
+        const d = getLatestGroomingDate(type, logs);
+        return d ? d.toLocaleDateString() : 'Never';
+    };
     
-    // Update Display Cards
-    const formatDate = (log) => log ? new Date(log.date.seconds * 1000).toLocaleDateString() : 'Never';
-    
-    document.getElementById("last-haircut-display").textContent = formatDate(lastHaircut);
-    document.getElementById("last-nail-trim-display").textContent = formatDate(lastNailTrim);
-    document.getElementById("last-beard-display").textContent = formatDate(lastBeard);
-    document.getElementById("last-ears-display").textContent = formatDate(lastEars);
-    document.getElementById("last-shower-display").textContent = formatDate(lastShower);
-    document.getElementById("last-skincare-display").textContent = formatDate(lastSkincare);
-    document.getElementById("last-teeth-display").textContent = formatDate(lastTeeth);
-    document.getElementById("last-bodyhair-display").textContent = formatDate(lastBodyHair);
-    document.getElementById("last-eyebrows-display").textContent = formatDate(lastEyebrows);
-    document.getElementById("last-brushhead-display").textContent = formatDate(lastBrushHead);
+    document.getElementById("last-haircut-display").textContent = formatLatestDate('Haircut');
+    document.getElementById("last-nail-trim-display").textContent = formatLatestDate('Nail Trim');
+    document.getElementById("last-beard-display").textContent = formatLatestDate('Beard');
+    document.getElementById("last-ears-display").textContent = formatLatestDate('Ears');
+    document.getElementById("last-shower-display").textContent = formatLatestDate('Shower');
+    document.getElementById("last-skincare-display").textContent = formatLatestDate('Skincare');
+    document.getElementById("last-teeth-display").textContent = formatLatestDate('Teeth/Floss');
+    document.getElementById("last-bodyhair-display").textContent = formatLatestDate('Body Hair');
+    document.getElementById("last-eyebrows-display").textContent = formatLatestDate('Eyebrows');
+    document.getElementById("last-brushhead-display").textContent = formatLatestDate('Brush Head');
 
     if (logs.length === 0) {
         list.innerHTML = `<li class="text-center text-[var(--text-color-secondary)]">No records yet.</li>`;
@@ -3241,8 +3292,10 @@ const renderGrooming = () => {
                  
                  try {
                      await deleteDoc(doc(db, `users/${appState.user.uid}/grooming_logs`, id));
+                     await syncGroomingLatestForType(appState.user.uid, log.type);
                      window.nav.showToast("Entry deleted.", "undo", async () => {
                          await setDoc(doc(db, `users/${appState.user.uid}/grooming_logs`, id), log);
+                         await syncGroomingLatestForType(appState.user.uid, log.type);
                      });
                  } catch (err) {
                      showMessage("Error deleting entry: " + err.message, "error");
@@ -4090,10 +4143,12 @@ const handleSaveGrooming = async () => {
     if (!newDateVal) return showMessage("Date is required", "error");
 
     try {
+        const log = appState.groomingLogs.find(l => l.id === appState.currentModalGroomingId);
         const docRef = doc(db, `users/${appState.user.uid}/grooming_logs`, appState.currentModalGroomingId);
         await updateDoc(docRef, {
             date: Timestamp.fromDate(new Date(newDateVal))
         });
+        if (log?.type) await syncGroomingLatestForType(appState.user.uid, log.type);
         showMessage("Grooming entry updated!", "success");
         document.getElementById('edit-grooming-modal').classList.add('hidden');
     } catch (err) {
@@ -4112,6 +4167,7 @@ document.getElementById('modal-save-grooming-btn').addEventListener('click', han
           appState.unsubscribe.lensesRight = null;
           appState.unsubscribe.lensLogs = null; // NEW
           appState.unsubscribe.grooming = null;
+          appState.unsubscribe.groomingLatest = null;
           appState.unsubscribe.eyeHealth = null;
           appState.unsubscribe.dentalHealth = null;
       };
@@ -4152,15 +4208,28 @@ document.getElementById('modal-save-grooming-btn').addEventListener('click', han
               }
           });
 
-          // Create a generic 3-month cutoff for logs to prevent massive reads
-          const logCutoff = new Date();
-          logCutoff.setMonth(logCutoff.getMonth() - 3);
-          const logCutoffTimestamp = Timestamp.fromDate(logCutoff);
+          // Grooming Latest Summary Listener (persists most-recent dates beyond history cutoff)
+          const groomingLatestRef = doc(db, 'users', userId, 'settings', 'grooming_latest');
+          appState.unsubscribe.groomingLatest = onSnapshot(groomingLatestRef, (docSnap) => {
+              appState.groomingLatest = docSnap.exists() ? (docSnap.data().lastByType || {}) : {};
+              debouncedRenderAll();
+              if (!appState.groomingBackfilled) {
+                  appState.groomingBackfilled = true;
+                  const missingTypes = GROOMING_TRACKED_TYPES.filter(t => !appState.groomingLatest[t]);
+                  if (missingTypes.length) {
+                      Promise.all(missingTypes.map(t => syncGroomingLatestForType(userId, t))).catch(() => {});
+                  }
+              }
+          });
 
-          // Grooming Listener - Capped to 3 months
+          // Grooming Listener - Extended to 12 months for historical audit
+          const groomingCutoff = new Date();
+          groomingCutoff.setFullYear(groomingCutoff.getFullYear() - 1);
+          const groomingCutoffTimestamp = Timestamp.fromDate(groomingCutoff);
+
           const groomingQuery = query(
               collection(db, `users/${userId}/grooming_logs`), 
-              where("date", ">=", logCutoffTimestamp), 
+              where("date", ">=", groomingCutoffTimestamp), 
               orderBy('date', 'desc')
           );
           appState.unsubscribe.grooming = onSnapshot(groomingQuery, (snapshot) => {
@@ -4230,6 +4299,8 @@ document.getElementById('modal-save-grooming-btn').addEventListener('click', han
           appState.lensesRight = [];
           // END UPDATED
           appState.groomingLogs = [];
+          appState.groomingLatest = {};
+          appState.groomingBackfilled = false;
 appState.eyeHealth = { lastExam: null, lastContactCheck: null };
 appState.dentalHealth = { nextDentist: null, nextOrtho: null };
           cleanupListeners();

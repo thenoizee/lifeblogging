@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.32.0-alpha",
+    date: "2026-12-25",
+    changes: [
+        "In HealthManagr (Grooming Summary & Extended 12-Month Audit): Extended the grooming_logs listener cutoff in www/healthmanagr/index.html from 3 months to 12 months and added a persistent users/{uid}/settings/grooming_latest summary document (appState.groomingLatest, syncGroomingLatestForType(), getLatestGroomingDate()) updated on every log, edit, delete, and undo alongside the historical grooming_logs audit, with automatic one-time limit(1) backfilling for older records so Dashboard Grooming Status (getDaysSince()) and Grooming tab cards always show accurate last-logged dates even beyond 12 months.",
+        "In Suite-Wide iPadOS PWA Keyboard Fix: Enforced -webkit-user-select: text !important, user-select: text !important, and -webkit-touch-callout: default !important on input, select, textarea, and [contenteditable='true'] across www/shared-nav.js and src/input.css (rebuilt www/output.css), and added initIosPwaKeyboardFix() in www/shared-nav.js to synchronously call focus() on non-scroll touchend taps on iPadOS/iOS so standalone PWAs reliably raise the virtual keyboard.",
+        "In Account Settings (Updated Credits & Footer): Updated the Project Credits & External Services tab in www/account/index.html to include Philips Hue, Dreo, Perenual, Growstuff, CoinGecko, Yahoo Finance, Financial Times, Google Calendar & Gmail, Overpass & Nominatim, QRServer, Marked, DOMPurify, JsBarcode, html2pdf.js, js-yaml, vanilla-jsoneditor, date-fns, CryptoJS, Twemoji, Bootstrap Icons, Remix Icon, and Boxicons, and removed the author name from the 'Built with' footer. Bumped www/version.js to v18.32.0-alpha."
+    ]
+},
+    {
     version: "v18.31.0-alpha",
     date: "2026-12-25",
     changes: [

@@ -141,6 +141,9 @@ export class AppNavigation {
         // Global Escape-to-close for app modals with focus return
         this.initGlobalModalShortcuts();
 
+        // Ensure iPadOS/iOS standalone PWAs reliably raise the virtual keyboard on text field tap
+        this.initIosPwaKeyboardFix();
+
         // Initialize Global Command Palette
         this.initCommandPalette();
 
@@ -656,9 +659,10 @@ export class AppNavigation {
                 font-family: inherit;
                 touch-action: manipulation;
             }
-            input, select, textarea {
-                -webkit-user-select: text;
-                user-select: text;
+            input, select, textarea, [contenteditable="true"] {
+                -webkit-user-select: text !important;
+                user-select: text !important;
+                -webkit-touch-callout: default !important;
             }
             body:has(.modal:not(.hidden):not([style*="display: none"])),
             body:has(.app-modal-backdrop:not(.hidden):not([style*="display: none"])) {
@@ -1912,6 +1916,51 @@ export class AppNavigation {
         updateNetworkUI(navigator.onLine, false);
         window.addEventListener('online', () => updateNetworkUI(true, true));
         window.addEventListener('offline', () => updateNetworkUI(false, true));
+    }
+
+    initIosPwaKeyboardFix() {
+        const isAppleTouch = /iPad|iPhone|iPod/.test(navigator.userAgent)
+            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        if (!isAppleTouch || window.__iosPwaKeyboardFixInstalled) return;
+        window.__iosPwaKeyboardFixInstalled = true;
+
+        const nonTextInputTypes = new Set([
+            'checkbox', 'radio', 'range', 'file', 'color',
+            'submit', 'button', 'reset', 'image', 'hidden'
+        ]);
+        let touchStartX = 0;
+        let touchStartY = 0;
+        let touchMoved = false;
+
+        document.addEventListener('touchstart', (e) => {
+            if (e.touches.length !== 1) {
+                touchMoved = true;
+                return;
+            }
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+            touchMoved = false;
+        }, { passive: true, capture: true });
+
+        document.addEventListener('touchmove', (e) => {
+            if (touchMoved || e.touches.length !== 1) return;
+            const dx = Math.abs(e.touches[0].clientX - touchStartX);
+            const dy = Math.abs(e.touches[0].clientY - touchStartY);
+            if (dx > 10 || dy > 10) touchMoved = true;
+        }, { passive: true, capture: true });
+
+        document.addEventListener('touchend', (e) => {
+            if (touchMoved || !e.target || typeof e.target.closest !== 'function') return;
+            const field = e.target.closest('input, textarea, [contenteditable="true"]');
+            if (!field || field.disabled || field.readOnly) return;
+            if (field.tagName === 'INPUT') {
+                const type = (field.getAttribute('type') || 'text').toLowerCase();
+                if (nonTextInputTypes.has(type)) return;
+            }
+            if (document.activeElement !== field && typeof field.focus === 'function') {
+                try { field.focus({ preventScroll: false }); } catch (_) { field.focus(); }
+            }
+        }, { passive: true, capture: true });
     }
 
     initGlobalModalShortcuts() {
