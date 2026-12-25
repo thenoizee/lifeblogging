@@ -1057,7 +1057,7 @@ body.bulk-active {
                     <button id="clear-search-btn" type="button" class="hidden absolute right-20 sm:right-24 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1.5 sm:p-2 transition-colors z-10" title="Clear search">
                         <i class="fa-solid fa-circle-xmark"></i>
                     </button>
-                    <button id="search-btn" class="absolute right-1.5 sm:right-2 top-1/2 transform -translate-y-1/2 bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 px-3 sm:px-4 rounded-xl text-xs sm:text-sm transition-colors shadow-sm z-10">Search</button>
+                    <button id="search-btn" type="button" class="absolute right-1.5 sm:right-2 top-1/2 transform -translate-y-1/2 bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 px-3 sm:px-4 rounded-xl text-xs sm:text-sm transition-colors shadow-sm z-10">Search</button>
                     <div id="recent-searches-dropdown" class="hidden absolute top-full left-0 right-0 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-2xl z-50 mt-3 overflow-hidden transition-all"></div>
                 </div>
             </div>
@@ -2378,6 +2378,7 @@ if (initialTheme === 'dark') document.documentElement.classList.add('dark');
       let currentSearchPage = 1;
       let isFetching = false;
       let searchAbortController = null; // Tracks and cancels stale in-flight API requests
+      let searchTimeout = null;
 
       let editingItemId = null;
       let editingItemType = null; // 'log', 'favorite'
@@ -3470,18 +3471,21 @@ const setupIngredientAutocomplete = ({ inputEl, resultsEl, onSelect }) => {
 
         searchTimeout = setTimeout(async () => {
             try {
-                const resp = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=6`);
-                const data = await resp.json();
-                const remote = (data.products || []).filter(p => p.product_name);
+                const { products: remote } = await fetchOpenFoodFactsProducts({
+                    query: q,
+                    page: 1,
+                    pageSize: 6
+                });
+                const filtered = remote.filter(p => p.product_name);
                 if (inputEl.value.trim() === q) {
-                    renderDropdown([...localMatches, ...remote], false);
+                    renderDropdown([...localMatches, ...filtered], false);
                 }
             } catch (err) {
                 if (inputEl.value.trim() === q) {
                     renderDropdown(localMatches, false);
                 }
             }
-        }, 250);
+        }, 350);
     });
 
     document.addEventListener('click', (e) => {
@@ -4287,12 +4291,15 @@ if (compositeSearchInput) {
             compositeSearchResults.classList.remove('hidden');
             
             try {
-                const res = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=10&sort_by=unique_scans_n`);
-                const data = await res.json();
+                const { products } = await fetchOpenFoodFactsProducts({
+                    query,
+                    page: 1,
+                    pageSize: 10
+                });
                 
-                if (data.products && data.products.length > 0) {
+                if (products && products.length > 0) {
                     compositeSearchResults.innerHTML = '';
-                    data.products.forEach(prod => {
+                    products.forEach(prod => {
                         const div = document.createElement('div');
                         div.className = 'p-2 text-xs border-b border-gray-100 dark:border-gray-700 cursor-pointer hover:bg-orange-50 dark:hover:bg-gray-700 transition-colors flex items-center gap-2';
                         const thumb = prod.image_front_thumb_url || 'https://static.openfoodfacts.org/images/misc/dist/packaging-placeholder.png';
@@ -6503,7 +6510,264 @@ document.getElementById('filter-country').addEventListener('change', (e) => {
 
 loadFilterPreferences();
 
+// --- OpenFoodFacts Search Helpers (Fuzzy + Reliable Fallback + Relevance Scoring) ---
+const normalizeOFFProduct = (p) => {
+    if (!p || typeof p !== 'object') return p;
+    const brands = Array.isArray(p.brands) ? p.brands.join(', ') : (p.brands || '');
+    const stores = Array.isArray(p.stores) ? p.stores.join(', ') : (p.stores || '');
+    const imgSmall = p.image_front_small_url || p.image_url || p.image_front_url || '';
+    const imgThumb = p.image_front_thumb_url || p.image_small_url || imgSmall;
+    return {
+        ...p,
+        brands,
+        stores,
+        image_front_small_url: imgSmall,
+        image_front_thumb_url: imgThumb,
+        nutriments: p.nutriments || {}
+    };
+};
+
+const diceSimilarity = (a, b) => {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    if (a.length < 2 || b.length < 2) return a === b ? 1 : 0;
+    const bigrams = new Map();
+    for (let i = 0; i < a.length - 1; i++) {
+        const bg = a.slice(i, i + 2);
+        bigrams.set(bg, (bigrams.get(bg) || 0) + 1);
+    }
+    let intersection = 0;
+    for (let i = 0; i < b.length - 1; i++) {
+        const bg = b.slice(i, i + 2);
+        const count = bigrams.get(bg) || 0;
+        if (count > 0) {
+            bigrams.set(bg, count - 1);
+            intersection++;
+        }
+    }
+    return (2 * intersection) / (a.length + b.length - 2);
+};
+
+const isOneEditAway = (a, b) => {
+    if (!a || !b) return false;
+    if (Math.abs(a.length - b.length) > 1) return false;
+    if (a.length === b.length) {
+        let diffs = 0;
+        for (let i = 0; i < a.length; i++) {
+            if (a[i] !== b[i] && ++diffs > 1) return false;
+        }
+        return diffs === 1;
+    }
+    const [shorter, longer] = a.length < b.length ? [a, b] : [b, a];
+    let i = 0, j = 0, skipped = false;
+    while (i < shorter.length && j < longer.length) {
+        if (shorter[i] !== longer[j]) {
+            if (skipped) return false;
+            skipped = true;
+            j++;
+        } else {
+            i++; j++;
+        }
+    }
+    return true;
+};
+
+const scoreProductMatch = (product, rawQuery) => {
+    const q = (rawQuery || '').trim().toLowerCase();
+    if (!q) return Number(product.unique_scans_n || product.scans_n || 0);
+
+    const name = (product.product_name || '').toLowerCase();
+    const brands = (product.brands || '').toLowerCase();
+    const hay = `${name} ${brands}`.trim();
+    const hayWords = hay.split(/[\s,.\-_/()]+/).filter(Boolean);
+    const qTokens = q.split(/\s+/).filter(Boolean);
+
+    let score = 0;
+    if (name === q) score += 200;
+    else if (name.includes(q)) score += 110;
+    else if (hay.includes(q)) score += 75;
+
+    if (qTokens.length > 0) {
+        let matched = 0;
+        for (const qt of qTokens) {
+            if (name.includes(qt)) {
+                matched += 1;
+            } else if (brands.includes(qt)) {
+                matched += 0.8;
+            } else {
+                let bestSim = 0;
+                for (const hw of hayWords) {
+                    if (qt.length >= 3 && hw.length >= 3 && isOneEditAway(qt, hw)) {
+                        bestSim = Math.max(bestSim, 0.85);
+                    } else {
+                        const sim = diceSimilarity(qt, hw);
+                        if (sim > bestSim) bestSim = sim;
+                    }
+                }
+                if (bestSim >= 0.7) matched += bestSim * 0.85;
+            }
+        }
+        const ratio = matched / qTokens.length;
+        score += ratio * 80;
+        if (ratio >= 0.99) score += 40;
+    }
+
+    const scans = Number(product.unique_scans_n || product.scans_n || 0);
+    if (scans > 0) score += Math.min(18, Math.log10(scans + 1) * 4);
+    return score;
+};
+
+const fetchWithTimeoutAndRetry = async (url, signal, { timeoutMs = 8000, retries = 2 } = {}) => {
+    let lastErr;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        const timeoutCtrl = new AbortController();
+        const timer = setTimeout(() => timeoutCtrl.abort(), timeoutMs);
+        const onParentAbort = () => timeoutCtrl.abort();
+        if (signal) signal.addEventListener('abort', onParentAbort, { once: true });
+
+        try {
+            const resp = await fetch(url, { signal: timeoutCtrl.signal });
+            clearTimeout(timer);
+            if (signal) signal.removeEventListener('abort', onParentAbort);
+
+            if (resp.ok) return resp;
+            if (resp.status >= 400 && resp.status < 500 && resp.status !== 429) {
+                throw new Error(`HTTP ${resp.status}`);
+            }
+            lastErr = new Error(`HTTP ${resp.status}`);
+        } catch (err) {
+            clearTimeout(timer);
+            if (signal) signal.removeEventListener('abort', onParentAbort);
+            if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+            lastErr = err;
+        }
+
+        if (attempt < retries) {
+            await new Promise(res => setTimeout(res, 900 * (attempt + 1)));
+        }
+    }
+    throw lastErr || new Error('Fetch failed');
+};
+
+const getRelaxedQueries = (cleanQuery) => {
+    const tokens = cleanQuery.split(/\s+/).filter(Boolean);
+    if (tokens.length < 2) return [];
+    const stopWords = new Set(['the', 'and', 'with', 'of', 'in', 'for', 'style', 'pack', 'original']);
+    const meaningful = tokens.filter(t => !stopWords.has(t.toLowerCase()) && !/^\d+(g|ml|kg|l)$/i.test(t));
+    const baseTokens = meaningful.length >= 2 ? meaningful : tokens;
+
+    const candidates = [];
+    const keepCount = Math.min(baseTokens.length - 1, Math.max(1, Math.floor(baseTokens.length * 0.75)));
+    const byLength = [...baseTokens].sort((a, b) => b.length - a.length);
+    const firstRelaxed = byLength.slice(0, keepCount).join(' ');
+    if (firstRelaxed && firstRelaxed.toLowerCase() !== cleanQuery.toLowerCase()) {
+        candidates.push(firstRelaxed);
+    }
+    for (const tok of byLength) {
+        if (tok.toLowerCase() !== firstRelaxed.toLowerCase() && tok.toLowerCase() !== cleanQuery.toLowerCase() && !candidates.includes(tok)) {
+            candidates.push(tok);
+        }
+    }
+    return candidates.slice(0, 3);
+};
+
+const fetchOpenFoodFactsProducts = async ({
+    query = '',
+    brandFilter = '',
+    shopFilter = '',
+    countryFilter = '',
+    page = 1,
+    pageSize = 24,
+    signal = null
+}) => {
+    const cleanQuery = query.trim();
+    const relaxedQueries = page === 1 && cleanQuery ? getRelaxedQueries(cleanQuery) : [];
+
+    // 1. Try modern Search-a-licious API first for text queries (supports approximate matching & avoids cgi/search.pl 503s)
+    if (cleanQuery) {
+        const querySal = async (qText) => {
+            const salParams = new URLSearchParams({
+                q: [qText, brandFilter, shopFilter].filter(Boolean).join(' '),
+                page: String(page),
+                page_size: String(pageSize)
+            });
+            if (countryFilter) {
+                salParams.set('countries_tags', `en:${countryFilter.toLowerCase().replace(/\s+/g, '-')}`);
+            }
+            const salUrl = `https://search.openfoodfacts.org/search?${salParams.toString()}`;
+            const resp = await fetchWithTimeoutAndRetry(salUrl, signal, { timeoutMs: 6500, retries: 1 });
+            const data = await resp.json();
+            return (data.hits || data.products || []).map(normalizeOFFProduct).filter(p => p.product_name);
+        };
+
+        try {
+            let hits = await querySal(cleanQuery);
+            for (const rq of relaxedQueries) {
+                if (hits.length > 0) break;
+                hits = await querySal(rq);
+            }
+            if (hits.length > 0) {
+                return { products: hits, source: 'search-a-licious' };
+            }
+        } catch (err) {
+            if (err.name === 'AbortError') throw err;
+            console.debug('[Search] Search-a-licious unavailable or empty, falling back to cgi/search.pl:', err.message);
+        }
+    }
+
+    // 2. Fallback to world.openfoodfacts.org/cgi/search.pl (without sort_by=unique_scans_n when querying text so relevance is preserved)
+    const buildCgiUrl = (searchText) => {
+        const params = [
+            `search_simple=1`,
+            `action=process`,
+            `json=1`,
+            `page=${page}`,
+            `page_size=${pageSize}`
+        ];
+        if (!searchText) params.push(`sort_by=unique_scans_n`);
+        if (searchText) params.push(`search_terms=${encodeURIComponent(searchText)}`);
+
+        let tagIndex = 0;
+        if (brandFilter) {
+            params.push(`tagtype_${tagIndex}=brands`, `tag_contains_${tagIndex}=contains`, `tag_${tagIndex}=${encodeURIComponent(brandFilter)}`);
+            tagIndex++;
+        }
+        if (shopFilter) {
+            params.push(`tagtype_${tagIndex}=stores`, `tag_contains_${tagIndex}=contains`, `tag_${tagIndex}=${encodeURIComponent(shopFilter)}`);
+            tagIndex++;
+        }
+        if (countryFilter) {
+            params.push(`tagtype_${tagIndex}=countries`, `tag_contains_${tagIndex}=contains`, `tag_${tagIndex}=${encodeURIComponent(countryFilter)}`);
+            tagIndex++;
+        }
+        return `https://world.openfoodfacts.org/cgi/search.pl?${params.join('&')}`;
+    };
+
+    const cgiResp = await fetchWithTimeoutAndRetry(buildCgiUrl(cleanQuery), signal, { timeoutMs: 9000, retries: 1 });
+    const cgiData = await cgiResp.json();
+    let products = (cgiData.products || []).map(normalizeOFFProduct);
+
+    // 3. Relaxed token fallback if multi-word strict search returned 0 results on page 1
+    if (products.length === 0) {
+        for (const rq of relaxedQueries) {
+            if (products.length > 0) break;
+            try {
+                const relaxedResp = await fetchWithTimeoutAndRetry(buildCgiUrl(rq), signal, { timeoutMs: 8000, retries: 0 });
+                const relaxedData = await relaxedResp.json();
+                products = (relaxedData.products || []).map(normalizeOFFProduct);
+            } catch (err) {
+                if (err.name === 'AbortError' || /HTTP (503|429)/.test(err?.message || '')) break;
+            }
+        }
+    }
+
+    return { products, source: 'cgi' };
+};
+
 const searchFood = async (isNewSearch = true) => {
+    clearTimeout(searchTimeout);
+    document.getElementById('recent-searches-dropdown')?.classList.add('hidden');
     document.getElementById('entry-form-section').classList.add('hidden');
     document.getElementById('search-results').classList.remove('hidden');
     document.getElementById('search-controls').classList.remove('hidden');
@@ -6525,7 +6789,8 @@ const searchFood = async (isNewSearch = true) => {
         searchAbortController.abort();
         console.debug("[Perf] Aborted previous in-flight search request.");
     }
-    searchAbortController = new AbortController();
+    const currentController = new AbortController();
+    searchAbortController = currentController;
 
     if (rawQuery) saveRecentSearch(rawQuery);
 
@@ -6542,7 +6807,7 @@ const searchFood = async (isNewSearch = true) => {
         statusEl.className = 'text-center text-xs font-mono text-orange-600 mb-4 animate-pulse';
         searchResultsDiv.parentNode.insertBefore(statusEl, searchResultsDiv);
     }
-    statusEl.classList.remove('hidden');
+    statusEl.classList.remove('hidden', 'text-red-500');
 
     if (isNewSearch) {
         currentSearchPage = 1;
@@ -6572,54 +6837,30 @@ const searchFood = async (isNewSearch = true) => {
     }
 
     isFetching = true;
-    
     const pageSize = 24;
 
-    let url = '';
-    if (isBarcode) {
-        // Direct product endpoint for exact matching
-        url = `https://world.openfoodfacts.org/api/v2/product/${query}`;
-    } else {
-        // Added sort_by=unique_scans_n. Sorting by scan popularity drastically improves search relevance / "leeway"
-        let params = [`search_simple=1`, `action=process`, `json=1`, `page=${currentSearchPage}`, `page_size=${pageSize}`, `sort_by=unique_scans_n`];
-        
-        if (query) params.push(`search_terms=${encodeURIComponent(query)}`);
-        
-        let tagIndex = 0;
-        if (brandFilter) { 
-            params.push(`tagtype_${tagIndex}=brands`, `tag_contains_${tagIndex}=contains`, `tag_${tagIndex}=${encodeURIComponent(brandFilter)}`); 
-            tagIndex++; 
-        }
-        if (shopFilter) { 
-            params.push(`tagtype_${tagIndex}=stores`, `tag_contains_${tagIndex}=contains`, `tag_${tagIndex}=${encodeURIComponent(shopFilter)}`); 
-            tagIndex++; 
-        }
-        if (countryFilter) { 
-            params.push(`tagtype_${tagIndex}=countries`, `tag_contains_${tagIndex}=contains`, `tag_${tagIndex}=${encodeURIComponent(countryFilter)}`); 
-            tagIndex++; 
-        }
-        url = `https://world.openfoodfacts.org/cgi/search.pl?${params.join('&')}`;
-    }
-
     try {
-                statusEl.textContent = isBarcode ? "Looking up product by barcode..." : "Searching OpenFoodFacts database...";
-                
-                let response;
-                for (let i = 0; i < 3; i++) {
-                    try {
-                        response = await fetch(url, { signal: searchAbortController.signal });
-                        if (response.ok) break;
-                    } catch (err) {
-                        if (err.name === 'AbortError') throw err; // Exit immediately if aborted by user
-                        if (i === 2) throw err;
-                        await new Promise(res => setTimeout(res, 500));
-                    }
-                }
-                
-                statusEl.textContent = "Processing results...";
-        const data = await response.json();
-        
-        // Cap searchCache at 50 entries to prevent memory bloat over long sessions
+        statusEl.textContent = isBarcode ? "Looking up product by barcode..." : "Searching OpenFoodFacts database...";
+
+        let data;
+        if (isBarcode) {
+            const url = `https://world.openfoodfacts.org/api/v2/product/${query}`;
+            const response = await fetchWithTimeoutAndRetry(url, currentController.signal, { timeoutMs: 8000, retries: 2 });
+            data = await response.json();
+        } else {
+            const { products } = await fetchOpenFoodFactsProducts({
+                query,
+                brandFilter,
+                shopFilter,
+                countryFilter,
+                page: currentSearchPage,
+                pageSize,
+                signal: currentController.signal
+            });
+            data = { products };
+        }
+
+        statusEl.textContent = "Processing results...";
         if (searchCache.size >= 50) {
             const oldestKey = searchCache.keys().next().value;
             searchCache.delete(oldestKey);
@@ -6634,10 +6875,41 @@ const searchFood = async (isNewSearch = true) => {
             return;
         }
         console.error('Error fetching data:', error);
-        statusEl.textContent = "Error: Could not connect.";
-        statusEl.classList.add('text-red-500');
+        const isBusy = /HTTP (503|502|504|429)/.test(error?.message || '');
+        const localFavMatches = (typeof favoriteFoods !== 'undefined' ? favoriteFoods : [])
+            .map(f => ({
+                product_name: f.name,
+                brands: f.brands || '',
+                image_front_small_url: f.imageUrl || PLACEHOLDER_IMG,
+                image_front_thumb_url: f.imageUrl || PLACEHOLDER_IMG,
+                serving_size: f.servingUnits?.[0]?.name || '',
+                nutriments: {
+                    'energy-kcal_100g': f.baseNutrients?.calories ?? f.calories ?? 0,
+                    'proteins_100g': f.baseNutrients?.protein ?? f.protein ?? 0,
+                    'carbohydrates_100g': f.baseNutrients?.carbs ?? f.carbs ?? 0,
+                    'fat_100g': f.baseNutrients?.fat ?? f.fat ?? 0
+                },
+                code: f.productCode || null
+            }))
+            .filter(p => !query || scoreProductMatch(p, query) >= 25);
+
+        if (isNewSearch && localFavMatches.length > 0) {
+            handleSearchData({ products: localFavMatches }, true, searchResultsDiv, searchControlsDiv, query, false);
+            statusEl.textContent = isBusy
+                ? "OpenFoodFacts is busy (503) — showing matching saved favourites."
+                : "Offline/error — showing matching saved favourites.";
+            statusEl.classList.add('text-red-500');
+        } else {
+            statusEl.textContent = isBusy
+                ? "OpenFoodFacts is temporarily busy (503). Please try again in a moment."
+                : "Error: Could not connect. Please try again.";
+            statusEl.classList.add('text-red-500');
+            if (isNewSearch) searchResultsDiv.innerHTML = '';
+        }
     } finally {
-        isFetching = false;
+        if (searchAbortController === currentController) {
+            isFetching = false;
+        }
     }
 };
 
@@ -6777,7 +7049,8 @@ const renderRecentFoods = () => {
     // Store products for re-rendering when starring/unstarring
     searchResultsDiv._lastProducts = products;
     
-    // Sort logic (Favorites at top)
+    // Sort logic (Favorites at top, then fuzzy/relevance match score)
+    const activeQuery = document.getElementById('food-search')?.value.trim() || '';
     products.sort((a, b) => {
         const nameA = a.product_name || '';
         const brandsA = a.brands || '';
@@ -6788,7 +7061,7 @@ const renderRecentFoods = () => {
         const bIsFav = favoriteFoods.some(fav => fav.originalName === nameB && fav.brands === brandsB);
         if (aIsFav && !bIsFav) return -1;
         if (!aIsFav && bIsFav) return 1;
-        return 0;
+        return scoreProductMatch(b, activeQuery) - scoreProductMatch(a, activeQuery);
     });
 
     products.forEach((product, index) => {
@@ -9877,10 +10150,13 @@ document.querySelectorAll('input[name="source-type"]').forEach(radio => {
           document.getElementById('food-name').select();
       });
 
-      document.getElementById('search-btn')?.addEventListener('click', () => searchFood(true));
+      document.getElementById('search-btn')?.addEventListener('click', (e) => {
+          e.preventDefault();
+          clearTimeout(searchTimeout);
+          searchFood(true);
+      });
       
       // Debounced Live Search + Clear Button Toggle
-      let searchTimeout;
       const clearSearchBtn = document.getElementById('clear-search-btn');
 
       document.getElementById('food-search').addEventListener('input', (e) => {
@@ -9894,7 +10170,7 @@ document.querySelectorAll('input[name="source-type"]').forEach(radio => {
 
           // Trigger search automatically if they type 4 or more characters
           if (val.length >= 4) {
-              searchTimeout = setTimeout(() => searchFood(true), 300);
+              searchTimeout = setTimeout(() => searchFood(true), 750);
           }
       });
 

@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.31.0-alpha",
+    date: "2026-12-25",
+    changes: [
+        "In Loggr (Viewport-Adaptive Desktop Sizing, Scrollbar Fallback & Top Header Gap Fix): Updated www/log/index.html so desktop viewports (>= 1024px) adapt fluidly with clamp(..., dvh/vw, ...) sizing across Quick Log buttons, icons, inputs, and spacing, switched Quick Log to 2 columns at lg: (>= 1024px), and added adaptLoggrDesktopViewport() (via resize, ResizeObserver, toggle, and MutationObserver) to proportionally shrink #loggr-desktop-grid down to 0.68 zoom when needed to fit shorter laptop/desktop screens; removed the clipping lg:max-h-full flex constraint on #pane-quick-log and kept overflow-y-auto on #loggr-desktop-grid so a vertical scrollbar still appears if content exceeds the viewport; kept #pane-session at natural height (lg:items-start, lg:max-h-[45vh]) so the right column doesn't stretch unnecessarily when empty; and cleaned up stray NBSP characters in <style> so header { margin-bottom: 0 !important; } eliminates the 32px md:mb-8 top gap. Rebuilt www/output.css.",
+        "In FoodTrackr (OpenFoodFacts Search Reliability, Double-Click Race Fix & Fuzzy/Relevance Matching): Fixed the double-click search race condition in www/foodtrackr/index.html by hoisting searchTimeout, clearing pending live-search timers inside searchFood() and #search-btn clicks, increasing auto-search debounce to 750ms, and guarding isFetching in finally with controller identity; added fetchOpenFoodFactsProducts() and fetchWithTimeoutAndRetry() to query https://search.openfoodfacts.org/search first (with progressive ~75% / per-token getRelaxedQueries() fallbacks for typos) before falling back to world.openfoodfacts.org/cgi/search.pl (without sort_by=unique_scans_n on text queries and with 503/429 circuit-breaking); added scoreProductMatch() with Dice bigram similarity and isOneEditAway() typo scoring to rank results by title/brand relevance in renderSearchResults(); added a local favoriteFoods fallback when OpenFoodFacts returns 503; and wired the helper into meal-builder ingredient autocomplete and composite meal search. Bumped www/version.js to v18.31.0-alpha."
+    ]
+},
+    {
     version: "v18.30.0-alpha",
     date: "2026-12-25",
     changes: [
