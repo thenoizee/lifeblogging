@@ -1198,7 +1198,7 @@ async function fetchFtOcfFromTearsheet(sym, currencyHint = "GBP") {
           timeout: 5000,
         });
         const html = String(resp.data || "");
-        const ocfMatch = html.match(/(?:Ongoing\s*charge|OCF|TER)[\s\S]{0,160}?([\d.]+)\s*%/i);
+        const ocfMatch = html.match(/(?:Ongoing\s*charges?|Net\s*expense\s*ratio|Total\s*expense\s*ratio|Expense\s*ratio|OCF|TER)[\s\S]{0,260}?([\d.]+)\s*%/i);
         const ocfPct = ocfMatch ? parseFloat(ocfMatch[1]) : null;
         const isinMatch = html.match(/\b([A-Z]{2}[A-Z0-9]{9}\d)\b/);
         if ((Number.isFinite(ocfPct) && ocfPct > 0 && ocfPct < 10) || isinMatch) {
@@ -1245,6 +1245,10 @@ async function fetchYahooFundExtras(symbol, currencyHint = "GBP") {
     const ft = await fetchFtOcfFromTearsheet(symbol, currencyHint).catch(() => ({}));
     if (ocfPct === null && ft.ocfPct) ocfPct = ft.ocfPct;
     if (!isin && ft.isin) isin = ft.isin;
+    if (ocfPct === null && isin && isin !== symbol) {
+      const ftByIsin = await fetchFtOcfFromTearsheet(isin, currencyHint).catch(() => ({}));
+      if (ftByIsin.ocfPct) ocfPct = ftByIsin.ocfPct;
+    }
   }
   return { ocfPct, isin };
 }
@@ -1285,7 +1289,7 @@ async function fetchFtTearsheetQuote(isin, currencyHint = "GBP") {
         quoteCcy = "GBP";
       }
       const titleMatch = html.match(/<h1[^>]*class="mod-tearsheet-overview__header__name[^"]*"[^>]*>([^<]+)<\/h1>/i);
-      const ocfMatch = html.match(/(?:Ongoing\s*charge|OCF|TER)[\s\S]{0,160}?([\d.]+)\s*%/i);
+      const ocfMatch = html.match(/(?:Ongoing\s*charges?|Net\s*expense\s*ratio|Total\s*expense\s*ratio|Expense\s*ratio|OCF|TER)[\s\S]{0,260}?([\d.]+)\s*%/i);
       const ocfPct = ocfMatch ? parseFloat(ocfMatch[1]) : null;
       return {
         symbol: isin,
@@ -1317,7 +1321,7 @@ async function resolveQuote(sym, targetCurrency) {
       data = await fetchYahooChartMeta(`${sym}.L`).catch(() => null);
     }
     if (data) {
-      const extras = await fetchYahooFundExtras(data.symbol);
+      const extras = await fetchYahooFundExtras(data.symbol, data.currency || targetCurrency || "GBP");
       return { ...data, ocfPct: extras.ocfPct ?? null, isin: extras.isin || "" };
     }
   }
@@ -1326,7 +1330,7 @@ async function resolveQuote(sym, targetCurrency) {
   if (matchedSymbol) {
     const data = await fetchYahooChartMeta(matchedSymbol).catch(() => null);
     if (data) {
-      const extras = await fetchYahooFundExtras(data.symbol);
+      const extras = await fetchYahooFundExtras(data.symbol, data.currency || targetCurrency || "GBP");
       return {
         ...data,
         ocfPct: extras.ocfPct ?? null,

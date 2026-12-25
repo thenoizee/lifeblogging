@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.30.0-alpha",
+    date: "2026-12-25",
+    changes: [
+        "In MoneyManagr (Platform Fund Modal Redesign, Data Validation & Missing Fields Review, Fractional Min-Order UX & API Lookup Polish): Redesigned #fund-modal in www/moneymanagr/index.html into a wide two-column workspace (max-width: 56rem, grid-cols-1 md:grid-cols-2) with a pinned header (including the Passive / Non-Active toggle) and pinned Save/Cancel footer, replacing the redundant read-only Platform/Wrapper inputs with hidden fields and rebuilding www/output.css; added syncFundMinOrderUI() so Min Order Amt is visually crossed out and badged 'N/A (Any amt)' when fractional buying is active with no minimum order (while clarifying when a platform minimum still applies) and displayed 'Min £X' in renderFunds(); built the Fund Data Validation & Missing Fields modal (#fund-validation-modal, #funds-validation-btn, analyzeFundValidation(), openFundValidationModal(), renderFundValidationModal()) with 'By Missing Data Type' and 'By Fund' views, scope/severity filters, clickable row-level warning pills in renderFunds(), and 1-click Fix / Jump buttons that focus the target field in #fund-modal; upgraded #ticker-lookup-modal (Confirm API Details) with a summary strip and Match ✓ / Differs / New / Not in API status badges (resolving 'auto' buying rules explicitly as 'auto → fractional/whole'); updated getFundAuditPreviousMonthly() so prior audit entries only count when non-zero and different from the current monthly amount; restored the truncated window.renderTopMerchants() function that caused a SyntaxError at line 7114; and expanded OCF extraction in functions/index.js (fetchFtOcfFromTearsheet(), fetchFtTearsheetQuote(), fetchYahooFundExtras(), resolveQuote()) to support broader OCF/expense-ratio labels and ISIN-based FT tearsheet fallbacks. Bumped www/version.js to v18.30.0-alpha."
+    ]
+},
+    {
     version: "v18.29.0-alpha",
     date: "2026-12-25",
     changes: [
