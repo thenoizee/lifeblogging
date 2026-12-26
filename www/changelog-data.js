@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.35.0-alpha",
+    date: "2026-12-26",
+    changes: [
+        "In Suite-Wide Firebase Auth Persistence Standardization: Updated www/palette/index.html to replace getAuth(app) with initializeAuth(app, { persistence: browserLocalPersistence }) so Palette Generator shares the same localStorage login token as the rest of the suite; and standardized initialization order in www/converter/index.html, www/lightmanagr/index.html, www/log/index.html, www/time/index.html, and www/work/index.html so initializeApp() and initializeAuth(..., { persistence: browserLocalPersistence }) run before AppNavigation triggers getAuth(). Bumped www/version.js to v18.35.0-alpha."
+    ]
+},
+    {
     version: "v18.34.0-alpha",
     date: "2026-12-26",
     changes: [
