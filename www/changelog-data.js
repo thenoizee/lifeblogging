@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.34.0-alpha",
+    date: "2026-12-26",
+    changes: [
+        "In Suite-Wide Shared Navigation & Accessibility (www/shared-nav.js): Restored keyboard focus rings globally by replacing *:focus { outline: none !important; } with :focus:not(:focus-visible) { outline: none; } and *:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }; decluttered the shared <header> by removing the decorative border-t-4 accent, bg-gradient-to-t header gradient, body radial-gradient background, animate-pulse on unread notification bells, translateY bounce on .nav-tab-btn, and the redundant bottom sub-row (including Service Worker SW: --- jargon); and moved the /changelog version link inline next to the app title alongside a compact icon-only Hide Nav button (#nav-hide-btn) in the header action cluster, fixing #nav-restore-btn click restoration by attaching its listener directly inside renderNavRestoreButton() and toggling opacity-0/pointer-events-none in toggleNavBar().",
+        "In Mobile & Desktop Layout Fixes (Hub, Dashboard, Palette, NoteTrackr, Converter): Updated www/index.html to use .app-page, added overflow-x: hidden on body, and removed the decorative app-card:hover::before left border; updated www/dashboard/index.html so <header> wraps cleanly via flex-wrap without clipping at 1440px and #app-loader hides immediately when unauthenticated so no spinner lingers behind #login-prompt; updated www/palette/index.html to show #loading-spinner on initial load until Firebase Auth resolves (eliminating the blank 390px mobile screen) with overflow-x-hidden and responsive padding; updated www/notetrackr/index.html to replace width: 100vw with max-width: 100%, tighten mobile header/toolbar spacing, remove the duplicate cloud icon in #btn-device-only, and arrange the bottom Save / TaskTrackr / Loggr actions in a 3-column mobile grid; updated www/converter/index.html with overflow-x-hidden, min-w-0 flex columns, and .app-heading titles; and rebuilt www/output.css. Bumped www/version.js to v18.34.0-alpha."
+    ]
+},
+    {
     version: "v18.33.0-alpha",
     date: "2026-12-25",
     changes: [

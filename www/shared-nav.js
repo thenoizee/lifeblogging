@@ -72,11 +72,11 @@ export class AppNavigation {
         this.handleSystemThemeChange = this.handleSystemThemeChange.bind(this);
 
         this.navVisible = true;
-        
+
         // Expose universally for inline HTML onclick handlers in any app
         window.switchTab = this.switchTab.bind(this);
         window.toggleNavBar = this.toggleNavBar.bind(this);
-        window.showToast = this.showToast.bind(this); // <-- ADD THIS LINE
+        window.showToast = this.showToast.bind(this);
         window.showLoader = this.showLoader.bind(this);
         window.hideLoader = this.hideLoader.bind(this);
 
@@ -128,9 +128,6 @@ export class AppNavigation {
 
         // Start listening to the cloud database via a single consolidated auth listener
         this.initAuthListeners();
-        
-        // Fetch and display Service Worker version
-        this.displayServiceWorkerVersion();
 
         // Central Service Worker registration & update toast
         this.initServiceWorker();
@@ -147,7 +144,6 @@ export class AppNavigation {
         // Initialize Global Command Palette
         this.initCommandPalette();
 
-        // Render Floating Show Nav Button
         this.renderNavRestoreButton();
         this.attachCommandTrigger();
     }
@@ -161,26 +157,31 @@ export class AppNavigation {
 
     renderNavRestoreButton() {
         if (document.getElementById('nav-restore-btn')) return;
-        
+
         const btnHtml = `
-            <button id="nav-restore-btn" onclick="window.toggleNavBar()" class="fixed top-2 right-2 z-[2147483647] bg-white/90 dark:bg-gray-800/90 backdrop-blur shadow-lg w-8 h-8 rounded-full text-gray-500 hover:text-${this.themeColor}-500 transition-all opacity-0 pointer-events-none border border-gray-200 dark:border-gray-700 flex items-center justify-center group">
-                <i class="fa-solid fa-eye group-hover:scale-110 transition-transform text-xs"></i>
+            <button id="nav-restore-btn" type="button" aria-label="Show navigation" title="Show Navigation" class="fixed top-2 right-2 z-[2147483647] bg-white/90 dark:bg-gray-800/90 backdrop-blur shadow-lg w-8 h-8 rounded-full text-gray-500 hover:text-${this.themeColor}-500 transition-all opacity-0 pointer-events-none border border-gray-200 dark:border-gray-700 flex items-center justify-center cursor-pointer">
+                <i class="fa-solid fa-eye text-xs"></i>
             </button>
         `;
         document.body.insertAdjacentHTML('beforeend', btnHtml);
+        const btn = document.getElementById('nav-restore-btn');
+        if (btn) {
+            btn.addEventListener('click', () => this.toggleNavBar());
+        }
     }
+
     toggleNavBar() {
         this.navVisible = !this.navVisible;
         const header = document.querySelector('header');
         const mobileNav = document.querySelector('nav.md\\:hidden');
         const restoreBtn = document.getElementById('nav-restore-btn');
-        
+
         if (header) header.classList.toggle('nav-hidden', !this.navVisible);
         if (mobileNav) mobileNav.classList.toggle('nav-hidden', !this.navVisible);
-        
+
         if (restoreBtn) {
-            restoreBtn.style.opacity = this.navVisible ? '0' : '1';
-            restoreBtn.style.pointerEvents = this.navVisible ? 'none' : 'auto';
+            restoreBtn.classList.toggle('opacity-0', this.navVisible);
+            restoreBtn.classList.toggle('pointer-events-none', this.navVisible);
         }
     }
 
@@ -544,23 +545,6 @@ export class AppNavigation {
         }, 3000);
     }
 
-    async displayServiceWorkerVersion() {
-        const swDisplay = document.getElementById('nav-sw-version');
-        if (!swDisplay) return;
-        
-        try {
-            const res = await fetch('/sw-version');
-            if (res.ok) {
-                const version = await res.text();
-                swDisplay.textContent = `SW: v${version}`;
-            } else {
-                swDisplay.textContent = 'SW: Updating...';
-            }
-        } catch (e) {
-            swDisplay.textContent = 'SW: Offline';
-        }
-    }
-
     updateUser(email) {
         this.userEmail = email || 'Guest';
         const initial = this.userEmail.charAt(0).toUpperCase();
@@ -626,17 +610,11 @@ export class AppNavigation {
         const style = document.createElement('style');
         style.id = styleId;
         style.textContent = `
-            /* Dynamic App-Specific Background Gradient (Stretches with content) */
             body {
                 font-family: ${fontStack} !important;
-                background-image: radial-gradient(ellipse at top, rgba(var(--primary-rgb, 99, 102, 241), 0.03) 0%, transparent 80%);
-                background-repeat: no-repeat;
-                /* background-attachment: fixed removed so it scales with document height */
             }
             [data-custom-accent="true"] header {
-                border-top-color: var(--primary) !important;
                 border-bottom-color: rgba(var(--primary-rgb), 0.25) !important;
-                background-image: linear-gradient(to top, rgba(var(--primary-rgb), 0.08), transparent) !important;
             }
             [data-custom-accent="true"] #hub-container a {
                 background-color: var(--primary) !important;
@@ -671,16 +649,16 @@ export class AppNavigation {
             .modal-content, .app-modal-panel {
                 overscroll-behavior: contain;
             }
-            .dark body, body.dark-mode {
-                background-image: radial-gradient(ellipse at top, rgba(var(--primary-rgb, 99, 102, 241), 0.08) 0%, transparent 80%);
-            }
-            
-            /* Kill default browser purple tap highlights and outlines globally */
+            /* Kill default tap highlights while preserving keyboard focus rings */
             * {
                 -webkit-tap-highlight-color: transparent;
             }
-            *:focus {
-                outline: none !important;
+            *:focus:not(:focus-visible) {
+                outline: none;
+            }
+            *:focus-visible {
+                outline: 2px solid var(--primary, #6366f1);
+                outline-offset: 2px;
             }
             .hide-scroll {
                 -ms-overflow-style: none;
@@ -701,28 +679,14 @@ export class AppNavigation {
             /* Theme Toggle Animation */
             .rotate-360 { transform: rotate(360deg); }
 
-            /* Premium Tab Button Animations */
+            /* Tab Button Transitions */
             .nav-tab-btn, .mobile-nav-btn {
-                transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.2s ease, color 0.2s ease !important;
-            }
-            /* Only apply hover effects on devices with a pointing device to prevent mobile double-tap issues */
-            @media (hover: hover) {
-                .nav-tab-btn:hover {
-                    transform: translateY(-1px);
-                    box-shadow: 0 6px 12px -2px rgba(15, 23, 42, 0.08);
-                }
-            }
-            /* Only apply active transforms on non-touch devices to prevent click cancellation */
-            @media (hover: hover) {
-                .nav-tab-btn:active {
-                    transform: translateY(1px);
-                    box-shadow: 0 2px 4px -2px rgba(15, 23, 42, 0.08);
-                }
+                transition: background-color 0.15s ease, color 0.15s ease !important;
             }
 
             /* Nav Bar Toggle Transitions */
             header, nav.md\\:hidden {
-                transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s ease !important;
+                transition: transform 0.25s ease, opacity 0.2s ease !important;
             }
             header.nav-hidden {
                 transform: translateY(-100%) !important;
@@ -887,9 +851,9 @@ export class AppNavigation {
     </div>
 </div>
 
-<header class="sticky top-0 w-full bg-white dark:bg-gray-900 bg-gradient-to-t from-${this.themeColor}-50/70 to-transparent dark:from-${this.themeColor}-900/20 dark:to-transparent shadow-md shrink-0 border-b border-${this.themeColor}-200 dark:border-gray-800 border-t-4 border-t-${this.themeColor}-500 transition-colors duration-300 md:mb-8" style="position: sticky; top: 0; z-index: 40; isolation: isolate; ${nativeHeaderStyle}">
-            <div class="w-full max-w-[1600px] mx-auto px-2 sm:px-4 pt-2 pb-1 min-w-0">
-                <div class="flex items-center justify-between h-12 gap-1.5 sm:gap-2 lg:gap-3 w-full min-w-0">
+<header class="sticky top-0 w-full bg-white/95 dark:bg-gray-900/95 backdrop-blur-sm shrink-0 border-b border-gray-200 dark:border-gray-800 transition-colors duration-300 md:mb-6" style="position: sticky; top: 0; z-index: 40; isolation: isolate; ${nativeHeaderStyle}">
+            <div class="w-full max-w-[1600px] mx-auto px-3 sm:px-4 py-2 min-w-0">
+                <div class="flex items-center justify-between h-11 gap-1.5 sm:gap-2 lg:gap-3 w-full min-w-0">
                         
                         <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0 min-w-0">
                             <div id="hub-container" class="relative group shrink-0" style="position: relative;">
@@ -952,6 +916,11 @@ export class AppNavigation {
                             <i class="fa-solid ${this.appIcon} shrink-0"></i>
                             <span class="hidden ${this.tabs.length >= 5 ? 'xl:inline' : 'lg:inline'} truncate">${this.appName}</span>
                         </a>
+                        ${!isNativeApp && this.version ? `
+                        <a href="/changelog" class="hidden xl:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors shrink-0" title="View Changelog (${this.version})">
+                            ${this.version}
+                        </a>
+                        ` : ''}
                     </div>
 
                     <nav class="hidden md:flex items-center gap-0.5 lg:gap-1 bg-gray-100/80 shadow-inner dark:bg-gray-800/70 p-1 rounded-lg border border-${this.themeColor}-100 dark:border-gray-700/50 overflow-x-auto hide-scroll min-w-0 max-w-full">
@@ -1014,23 +983,15 @@ export class AppNavigation {
                                 <i id="theme-icon-moon" class="fas fa-moon"></i>
                                 <i id="theme-icon-sun" class="fas fa-sun" style="display: none;"></i>
                             </button>
+                            ${!isNativeApp ? `
+                            <button id="nav-hide-btn" type="button" aria-label="Hide navigation" title="Hide Navigation" class="w-8 h-8 shrink-0 rounded-full bg-gray-100 dark:bg-gray-900/50 text-gray-500 dark:text-gray-400 hover:text-${this.themeColor}-600 dark:hover:text-${this.themeColor}-400 flex items-center justify-center transition-colors cursor-pointer">
+                                <i class="fa-solid fa-eye-slash text-xs"></i>
+                            </button>
+                            ` : ''}
                             
                             <!-- Log out button removed from global nav -->
                         </div>
                 </div>
-                ${!isNativeApp ? `
-                <div class="flex items-center justify-end gap-3 pt-0.5 text-[10px] leading-none">
-                    ${this.version ? `
-                        <a href="/changelog" class="font-mono text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors" title="App Version ${this.version}">
-                            App: ${this.version}
-                        </a>
-                    ` : ''}
-                    <span id="nav-sw-version" class="hidden sm:inline font-mono text-gray-400 dark:text-gray-600" title="Service Worker Version">SW: ---</span>
-                    <button id="nav-hide-btn" class="text-[10px] bg-gray-100 dark:bg-gray-800 text-gray-500 hover:text-white hover:bg-${this.themeColor}-500 px-2 py-0.5 rounded shadow-sm transition-all flex items-center group active:scale-95">
-                        <i class="fa-solid fa-eye-slash mr-1 group-hover:scale-110 transition-transform"></i>Hide Nav
-                    </button>
-                </div>
-                ` : ''}
             </div>
         </header>
         `;
@@ -1150,11 +1111,11 @@ export class AppNavigation {
             if (this.unreadCount > 0) {
                 badge.classList.remove('hidden');
                 bellIcon.classList.replace('fa-regular', 'fa-solid'); // Solid bell when unread
-                bellIcon.classList.add('animate-pulse', `text-${this.themeColor}-500`);
+                bellIcon.classList.add(`text-${this.themeColor}-500`);
             } else {
                 badge.classList.add('hidden');
                 bellIcon.classList.replace('fa-solid', 'fa-regular');
-                bellIcon.classList.remove('animate-pulse', `text-${this.themeColor}-500`);
+                bellIcon.classList.remove(`text-${this.themeColor}-500`);
             }
         }
     }
@@ -1376,9 +1337,7 @@ export class AppNavigation {
         document.querySelectorAll('.mobile-nav-btn').forEach(b => b.addEventListener('click', handleTabClick));
 
         const hideBtn = document.getElementById('nav-hide-btn');
-        const restoreBtn = document.getElementById('nav-restore-btn');
         if (hideBtn) hideBtn.addEventListener('click', () => this.toggleNavBar());
-        if (restoreBtn) restoreBtn.addEventListener('click', () => this.toggleNavBar());
 
         // Replace With:
         const dropBtn = document.getElementById('hub-dropdown-btn');
