@@ -1,4 +1,14 @@
 <!DOCTYPE html>
+<!--
+  NoteTrackr Architecture & Design Principles (Keep for all future edits):
+  1. Device-First / Offline-First: All note reads, writes, edits, and deletions
+     must execute synchronously against localStorage first. Never block typing,
+     navigation, or note creation on network requests or auth state.
+  2. Instant Load & Performance First: Boot the UI synchronously with zero
+     loading spinners. Lazy-load Firebase and non-critical assets after render.
+  3. Background Cloud Sync After: Cloud sync (pushSingleNoteToCloud, syncAllNotes)
+     always runs asynchronously in the background after local state is persisted.
+-->
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -60,11 +70,14 @@
         @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
         .drawer-open { animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
         
-        .privacy-mode textarea {
+        .privacy-mode textarea,
+        .privacy-mode input#note-title {
             color: transparent !important; text-shadow: 0 0 10px rgba(0, 0, 0, 0.5); transition: all 0.3s ease;
         }
-        .dark .privacy-mode textarea { text-shadow: 0 0 10px rgba(255, 255, 255, 0.5); }
-        .privacy-mode textarea:hover, .privacy-mode textarea:focus { color: var(--text) !important; text-shadow: none; }
+        .dark .privacy-mode textarea,
+        .dark .privacy-mode input#note-title { text-shadow: 0 0 10px rgba(255, 255, 255, 0.5); }
+        .privacy-mode textarea:hover, .privacy-mode textarea:focus,
+        .privacy-mode input#note-title:hover, .privacy-mode input#note-title:focus { color: var(--text) !important; text-shadow: none; }
 
         .color-dot.selected { ring-width: 2px; ring-offset-width: 2px; ring-color: var(--text); }
         .dark .color-dot.selected { ring-offset-color: var(--card-dark); }
@@ -89,8 +102,8 @@
         </div>
         <div class="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0">
             <span id="offline-badge" class="hidden items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800" title="Working offline — all notes saved locally"><i class="fa-solid fa-wifi-slash text-[9px]"></i><span class="hidden sm:inline">Offline</span></span>
-            <span id="save-status" class="text-[10px] font-bold text-gray-400 uppercase tracking-widest opacity-0 transition-opacity hidden md:inline"><i class="fa-solid fa-cloud-arrow-up mr-1 text-amber-500"></i>Saved</span>
-            <button onclick="saveLocalNote()" class="w-8 h-8 rounded-full flex items-center justify-center text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-800 hover:text-amber-500 transition-colors" title="New Note (Ctrl+M)"><i class="fa-solid fa-plus"></i></button>
+            <span id="save-status" class="text-[10px] font-bold text-gray-400 uppercase tracking-widest opacity-0 transition-opacity inline-flex items-center shrink-0"><i class="fa-solid fa-cloud-arrow-up sm:mr-1 text-amber-500"></i><span class="hidden sm:inline">Saved</span></span>
+            <button onclick="startNewNote()" id="btn-new-note" class="h-8 px-2.5 sm:px-3 rounded-full flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition-colors shrink-0" title="New Note (Ctrl+M)"><i class="fa-solid fa-plus text-[11px]"></i><span>New</span></button>
             
             <!-- Highly Visible Undo/Redo Controls -->
             <div class="flex items-center bg-[var(--card)] rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm p-0.5">
@@ -120,7 +133,7 @@
         <!-- Editing Banner -->
         <div id="edit-banner" class="hidden bg-blue-50 dark:bg-blue-900/20 border-b border-blue-100 dark:border-blue-800/50 px-6 py-2 flex justify-between items-center">
             <span class="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-widest"><i class="fa-solid fa-pen-to-square mr-1"></i> Auto-Saving Edits</span>
-            <button onclick="clearEditorState()" class="text-xs bg-white dark:bg-gray-800 border border-blue-200 dark:border-blue-700 px-3 py-1 rounded-full text-blue-600 dark:text-blue-400 font-bold shadow-sm hover:bg-blue-100 dark:hover:bg-blue-900/40 transition">New Note</button>
+            <button onclick="startNewNote()" class="text-xs bg-white dark:bg-gray-800 border border-blue-200 dark:border-blue-700 px-3 py-1 rounded-full text-blue-600 dark:text-blue-400 font-bold shadow-sm hover:bg-blue-100 dark:hover:bg-blue-900/40 transition">New Note</button>
         </div>
 
         <!-- Slim Editor Sub-bar (Word Count + Quiet Format Tools) -->
@@ -128,6 +141,7 @@
             <div id="word-count" class="text-[11px] font-mono font-medium">0 chars &bull; 0 words</div>
             <div class="flex items-center gap-0.5">
                 <button onclick="insertLinePrefix('- [ ] ')" class="w-7 h-7 rounded-lg flex items-center justify-center text-xs hover:text-amber-500 hover:bg-gray-200/60 dark:hover:bg-gray-800 transition" title="Checklist"><i class="fa-regular fa-square-check"></i></button>
+                <button onclick="toggleChecklistItem()" class="w-7 h-7 rounded-lg flex items-center justify-center text-xs hover:text-amber-500 hover:bg-gray-200/60 dark:hover:bg-gray-800 transition" title="Toggle Checkbox (Ctrl+Shift+X)"><i class="fa-solid fa-check"></i></button>
                 <button onclick="insertLinePrefix('- ')" class="w-7 h-7 rounded-lg flex items-center justify-center text-xs hover:text-amber-500 hover:bg-gray-200/60 dark:hover:bg-gray-800 transition" title="Bullet"><i class="fa-solid fa-list-ul"></i></button>
                 <button onclick="insertLinePrefix('# ')" class="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold hover:text-amber-500 hover:bg-gray-200/60 dark:hover:bg-gray-800 transition" title="Heading">H</button>
                 <button onclick="insertTimestamp()" class="w-7 h-7 rounded-lg flex items-center justify-center text-xs hover:text-amber-500 hover:bg-gray-200/60 dark:hover:bg-gray-800 transition" title="Timestamp"><i class="fa-regular fa-clock"></i></button>
@@ -137,7 +151,12 @@
             </div>
         </div>
 
-        <textarea id="note-input" class="flex-1 w-full bg-transparent resize-none p-5 md:p-6 outline-none text-gray-800 dark:text-gray-200 text-lg md:text-xl leading-relaxed custom-scrollbar placeholder-gray-400 dark:placeholder-gray-600 pb-36" placeholder="Start typing instantly... (First line becomes title)" autofocus></textarea>
+        <input id="note-title" type="text" autocomplete="off" class="w-full bg-transparent px-5 md:px-6 pt-4 pb-1 text-xl md:text-2xl font-bold text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-600 outline-none shrink-0" placeholder="Note title..." />
+        <div id="note-timestamps" class="hidden px-5 md:px-6 pb-1 text-[11px] text-gray-400 dark:text-gray-500 flex flex-wrap items-center gap-x-3 gap-y-0.5 shrink-0 font-medium">
+            <span id="note-created-at"><i class="fa-regular fa-calendar-plus mr-1"></i>Created —</span>
+            <span id="note-edited-at"><i class="fa-regular fa-clock mr-1"></i>Edited —</span>
+        </div>
+        <textarea id="note-input" class="flex-1 w-full bg-transparent resize-none px-5 md:px-6 pt-2 pb-36 outline-none text-gray-800 dark:text-gray-200 text-lg md:text-xl leading-relaxed custom-scrollbar placeholder-gray-400 dark:placeholder-gray-600" placeholder="Start typing..." autofocus></textarea>
 
         <!-- Push Action Bar -->
         <div class="absolute bottom-3 md:bottom-6 left-3 right-3 md:left-6 md:right-6 bg-[var(--card)]/95 backdrop-blur-md border border-gray-200 dark:border-gray-700 shadow-sm rounded-2xl p-2 flex gap-2 flex-col md:flex-row">
@@ -157,9 +176,9 @@
             </div>
 
             <div class="grid grid-cols-3 md:flex md:flex-1 gap-1.5 md:gap-2">
-                <button onclick="saveLocalNote()" id="btn-save-local" class="flex-1 flex flex-col items-center justify-center py-2 md:py-2.5 px-1 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors min-w-0" title="Save Locally (Ctrl+Enter)">
+                <button onclick="saveLocalNote()" id="btn-save-local" class="flex-1 flex flex-col items-center justify-center py-2 md:py-2.5 px-1 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors min-w-0" title="Save &amp; Start New Note (Ctrl+Enter)">
                     <i class="fa-solid fa-hard-drive text-base md:text-lg mb-1"></i>
-                    <span class="text-[10px] font-bold uppercase tracking-wider truncate max-w-full" id="label-save-local">Save</span>
+                    <span class="text-[10px] font-bold uppercase tracking-wider truncate max-w-full" id="label-save-local">Save &amp; New</span>
                 </button>
                 <button onclick="pushToTaskTrackr()" class="flex-1 flex flex-col items-center justify-center py-2 md:py-2.5 px-1 rounded-xl text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors group min-w-0" title="Create a new task in TaskTrackr containing this note">
                     <i class="fa-solid fa-check-double text-base md:text-lg mb-0.5 group-hover:scale-110 transition-transform"></i>
@@ -184,6 +203,9 @@
                 <span id="drawer-note-count" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500">0</span>
             </div>
             <div class="flex items-center gap-1.5">
+                <button onclick="startNewNoteFromDrawer()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white transition flex items-center gap-1.5 shadow-sm" title="Start New Note">
+                    <i class="fa-solid fa-plus text-[11px]"></i><span>New</span>
+                </button>
                 <button onclick="exportAllNotesJson()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition flex items-center gap-1.5" title="Export Offline JSON Backup">
                     <i class="fa-solid fa-file-export text-amber-500"></i><span class="hidden sm:inline">Backup</span>
                 </button>
@@ -204,6 +226,7 @@
                 <div class="flex items-center gap-1 overflow-x-auto pb-0.5 sm:pb-0" id="history-filter-pills">
                     <button onclick="setHistoryFilter('all')" data-filter="all" class="filter-pill px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500 text-white transition">All</button>
                     <button onclick="setHistoryFilter('pinned')" data-filter="pinned" class="filter-pill px-2.5 py-1 rounded-lg text-xs font-bold bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 transition"><i class="fa-solid fa-thumbtack text-[10px] mr-1"></i>Pinned</button>
+                    <button onclick="setHistoryFilter('gray')" data-filter="gray" class="filter-pill w-6 h-6 rounded-lg flex items-center justify-center bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition" title="Untagged (Gray)"><span class="w-3 h-3 rounded-full bg-gray-400"></span></button>
                     <button onclick="setHistoryFilter('blue')" data-filter="blue" class="filter-pill w-6 h-6 rounded-lg flex items-center justify-center bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition" title="Blue Tag"><span class="w-3 h-3 rounded-full bg-blue-500"></span></button>
                     <button onclick="setHistoryFilter('green')" data-filter="green" class="filter-pill w-6 h-6 rounded-lg flex items-center justify-center bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition" title="Green Tag"><span class="w-3 h-3 rounded-full bg-green-500"></span></button>
                     <button onclick="setHistoryFilter('red')" data-filter="red" class="filter-pill w-6 h-6 rounded-lg flex items-center justify-center bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition" title="Red Tag"><span class="w-3 h-3 rounded-full bg-red-500"></span></button>
@@ -258,7 +281,11 @@
 
     <script>
         const DRAFT_KEY = 'notetrackr_draft';
+        const DRAFT_TITLE_KEY = 'notetrackr_draft_title';
+        const CURRENT_NOTE_ID_KEY = 'notetrackr_current_note_id';
         const HISTORY_KEY = 'notetrackr_history';
+        const PENDING_DELETES_KEY = 'notetrackr_pending_deletes';
+        const titleInput = document.getElementById('note-title');
         const input = document.getElementById('note-input');
         const status = document.getElementById('save-status');
         
@@ -290,7 +317,7 @@
                 btn.title = "Locked to device. Click to enable cloud sync.";
                 
                 // Instant Header Feedback
-                status.innerHTML = '<i class="fa-solid fa-hard-drive text-gray-400 mr-1"></i><span class="text-gray-500">Local Only</span>';
+                status.innerHTML = '<i class="fa-solid fa-hard-drive text-gray-400 sm:mr-1"></i><span class="hidden sm:inline text-gray-500">Local Only</span>';
             } else {
                 btn.innerHTML = '<i class="fa-solid fa-cloud"></i> <span>Cloud</span>';
                 btn.className = 'flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all bg-green-50 text-green-600 dark:bg-green-900/30 dark:text-green-500 hover:opacity-80';
@@ -298,7 +325,7 @@
                 
                 // Instant Header Feedback
                 if (isSyncEnabled) {
-                    status.innerHTML = '<i class="fa-solid fa-cloud-arrow-up text-amber-500 mr-1"></i><span class="text-amber-600 dark:text-amber-500">Syncing...</span>';
+                    status.innerHTML = '<i class="fa-solid fa-cloud-arrow-up text-amber-500 sm:mr-1"></i><span class="hidden sm:inline text-amber-600 dark:text-amber-500">Syncing...</span>';
                 }
             }
             
@@ -362,97 +389,180 @@
             if (drawerCount) drawerCount.textContent = history.length;
         }
 
+        function getNoteCreatedAt(note) {
+            if (note.createdAt) return note.createdAt;
+            if (typeof note.id === 'string' && note.id.startsWith('local_')) {
+                const ts = parseInt(note.id.split('_')[1], 10);
+                if (!Number.isNaN(ts) && ts > 1000000000000) return new Date(ts).toISOString();
+            }
+            return note.date;
+        }
+
+        function formatNoteTimestamp(iso) {
+            if (!iso) return '—';
+            const d = new Date(iso);
+            if (Number.isNaN(d.getTime())) return '—';
+            const sameYear = d.getFullYear() === new Date().getFullYear();
+            return d.toLocaleString([], {
+                ...(sameYear ? {} : { year: 'numeric' }),
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit'
+            });
+        }
+
+        function updateNoteTimestampsUI(note) {
+            const container = document.getElementById('note-timestamps');
+            const createdEl = document.getElementById('note-created-at');
+            const editedEl = document.getElementById('note-edited-at');
+            if (!container || !createdEl || !editedEl) return;
+            if (!note) {
+                container.classList.add('hidden');
+                return;
+            }
+            const createdIso = getNoteCreatedAt(note);
+            createdEl.innerHTML = `<i class="fa-regular fa-calendar-plus mr-1"></i>Created ${formatNoteTimestamp(createdIso)}`;
+            editedEl.innerHTML = `<i class="fa-regular fa-clock mr-1"></i>Edited ${formatNoteTimestamp(note.date)}`;
+            container.classList.remove('hidden');
+        }
+
         // Initialize state
+        const savedDraftTitle = localStorage.getItem(DRAFT_TITLE_KEY);
         const savedDraft = localStorage.getItem(DRAFT_KEY);
+        const savedCurrentNoteId = localStorage.getItem(CURRENT_NOTE_ID_KEY);
+        if (savedDraftTitle) titleInput.value = savedDraftTitle;
         if (savedDraft) {
             input.value = savedDraft;
             undoStack[0] = savedDraft;
+        }
+        if (savedCurrentNoteId) {
+            const history = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+            const existing = history.find(n => n.id === savedCurrentNoteId);
+            if (existing) {
+                currentNoteId = existing.id;
+                selectColor(existing.color || 'gray');
+                currentDeviceOnly = !!existing.deviceOnly;
+                const btnDev = document.getElementById('btn-device-only');
+                if (currentDeviceOnly) {
+                    btnDev.innerHTML = '<i class="fa-solid fa-hard-drive"></i> <span>Local</span>';
+                    btnDev.className = 'flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 hover:opacity-80';
+                    btnDev.title = "Locked to device. Click to enable cloud sync.";
+                }
+                document.getElementById('edit-banner').classList.remove('hidden');
+                const btnSave = document.getElementById('btn-save-local');
+                btnSave.classList.replace('text-gray-600', 'text-amber-500');
+                btnSave.classList.replace('dark:text-gray-300', 'dark:text-amber-500');
+                document.getElementById('label-save-local').textContent = 'Done & New';
+                updateNoteTimestampsUI(existing);
+            } else {
+                localStorage.removeItem(CURRENT_NOTE_ID_KEY);
+            }
         }
         updateWordCount();
         updateUndoUI();
         updateHistoryCountBadge();
 
-        input.addEventListener('input', () => {
-            localStorage.setItem(DRAFT_KEY, input.value);
-            updateWordCount();
-            
-            // INSTANTLY CREATE DEVICE NOTE ON FIRST KEYSTROKE
-            if (!currentNoteId && input.value.trim() !== '') {
+        function ensureCurrentNoteSaved() {
+            const hasContent = titleInput.value.trim() !== '' || input.value.trim() !== '';
+            if (!currentNoteId && hasContent) {
                 const history = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-                const newId = 'local_' + Date.now();
-                
-                history.unshift({
+                const newId = 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+                const nowIso = new Date().toISOString();
+                const newNote = {
                     id: newId,
+                    title: titleInput.value,
                     text: input.value,
-                    date: new Date().toISOString(),
+                    createdAt: nowIso,
+                    date: nowIso,
                     color: selectedColor,
                     pinned: false,
                     synced: false,
                     deviceOnly: currentDeviceOnly
-                });
-                
+                };
+                history.unshift(newNote);
                 localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
                 currentNoteId = newId;
+                localStorage.setItem(CURRENT_NOTE_ID_KEY, newId);
                 updateHistoryCountBadge();
-                
-                // Transform UI to show it is now safely auto-saving
+                updateNoteTimestampsUI(newNote);
+
                 document.getElementById('edit-banner').classList.remove('hidden');
                 const btnSave = document.getElementById('btn-save-local');
                 btnSave.classList.replace('text-gray-600', 'text-amber-500');
                 btnSave.classList.replace('dark:text-gray-300', 'dark:text-amber-500');
-                document.getElementById('label-save-local').textContent = 'Done (Auto-Saved)';
-                
-                // Push this newly created note to cloud if sync is enabled
+                document.getElementById('label-save-local').textContent = 'Done & New';
+
                 if (!currentDeviceOnly) {
                     clearTimeout(syncPushTimer);
                     syncPushTimer = setTimeout(() => { pushSingleNoteToCloud(currentNoteId); }, 2000);
                 }
+                return true;
             }
-            
+            return false;
+        }
+
+        function handleEditorInput(fromBody) {
+            localStorage.setItem(DRAFT_TITLE_KEY, titleInput.value);
+            localStorage.setItem(DRAFT_KEY, input.value);
+            updateWordCount();
+
+            const createdNow = ensureCurrentNoteSaved();
+
             // AUTO-SAVE EDITS DIRECTLY TO DEVICE IN REAL-TIME
-            if (currentNoteId) {
+            if (currentNoteId && !createdNow) {
                 const history = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
                 const noteIndex = history.findIndex(n => n.id === currentNoteId);
                 if (noteIndex !== -1) {
+                    history[noteIndex].title = titleInput.value;
                     history[noteIndex].text = input.value;
                     history[noteIndex].date = new Date().toISOString();
-                    history[noteIndex].synced = false; 
+                    history[noteIndex].synced = false;
                     localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-                    
+                    updateNoteTimestampsUI(history[noteIndex]);
+
                     if (!history[noteIndex].deviceOnly) {
                         clearTimeout(syncPushTimer);
                         syncPushTimer = setTimeout(() => { pushSingleNoteToCloud(currentNoteId); }, 2000);
                     }
                 }
             }
-            
-            // Undo Stack logic (debounce to capture chunks of typing)
-            if (!isUndoRedoAction) {
+
+            // Undo Stack logic for body (debounce to capture chunks of typing)
+            if (fromBody && !isUndoRedoAction) {
                 clearTimeout(typingTimer);
                 typingTimer = setTimeout(() => {
                     if (undoStack[undoStack.length - 1] !== input.value) {
                         undoStack.push(input.value);
-                        if (undoStack.length > 50) undoStack.shift(); 
-                        redoStack = []; 
+                        if (undoStack.length > 50) undoStack.shift();
+                        redoStack = [];
                         updateUndoUI();
-        updateHistoryCountBadge();
+                        updateHistoryCountBadge();
                     }
                 }, 600);
             }
-            isUndoRedoAction = false;
-            
+            if (fromBody) isUndoRedoAction = false;
+
             // Dynamic Save Status in Header (Honest "Syncing..." State)
             if (isSyncEnabled && !currentDeviceOnly) {
-                status.innerHTML = '<i class="fa-solid fa-cloud-arrow-up text-amber-500 mr-1"></i><span class="text-amber-600 dark:text-amber-500">Syncing...</span>';
+                status.innerHTML = '<i class="fa-solid fa-cloud-arrow-up text-amber-500 sm:mr-1"></i><span class="hidden sm:inline text-amber-600 dark:text-amber-500">Syncing...</span>';
                 status.classList.remove('opacity-0');
-                // Don't fade it out yet; let the successful cloud push handle the fade out
             } else {
-                status.innerHTML = '<i class="fa-solid fa-hard-drive text-gray-400 mr-1"></i><span class="text-gray-500">Local Only</span>';
+                status.innerHTML = '<i class="fa-solid fa-hard-drive text-gray-400 sm:mr-1"></i><span class="hidden sm:inline text-gray-500">Local Only</span>';
                 status.classList.remove('opacity-0');
                 clearTimeout(saveTimeout);
                 saveTimeout = setTimeout(() => { status.classList.add('opacity-0'); }, 1500);
             }
+        }
+
+        titleInput.addEventListener('input', () => handleEditorInput(false));
+        titleInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                input.focus();
+            }
         });
+        input.addEventListener('input', () => handleEditorInput(true));
 
         function execUndo() {
             if (undoStack.length > 1) {
@@ -486,9 +596,9 @@
         }
 
         function updateWordCount() {
-            const text = input.value;
-            const chars = text.length;
-            const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+            const combined = [titleInput.value, input.value].filter(Boolean).join('\n');
+            const chars = combined.length;
+            const words = combined.trim() ? combined.trim().split(/\s+/).length : 0;
             document.getElementById('word-count').textContent = `${chars} chars • ${words} words`;
         }
 
@@ -524,6 +634,29 @@
             input.dispatchEvent(new Event('input'));
         }
 
+        function toggleChecklistItem() {
+            const pos = input.selectionStart;
+            const val = input.value;
+            const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
+            let lineEnd = val.indexOf('\n', pos);
+            if (lineEnd === -1) lineEnd = val.length;
+            const line = val.slice(lineStart, lineEnd);
+
+            let newLine;
+            if (/^(\s*)- \[ \] /.test(line)) {
+                newLine = line.replace(/^(\s*)- \[ \] /, '$1- [x] ');
+            } else if (/^(\s*)- \[[xX]\] /.test(line)) {
+                newLine = line.replace(/^(\s*)- \[[xX]\] /, '$1- [ ] ');
+            } else if (/^(\s*)- /.test(line)) {
+                newLine = line.replace(/^(\s*)- /, '$1- [ ] ');
+            } else {
+                newLine = '- [ ] ' + line;
+            }
+            input.focus();
+            input.setRangeText(newLine, lineStart, lineEnd, 'end');
+            input.dispatchEvent(new Event('input'));
+        }
+
         function insertTimestamp() {
             const now = new Date();
             const pad = n => String(n).padStart(2, '0');
@@ -534,10 +667,12 @@
         }
 
         async function copyCurrentNote() {
-            const text = input.value.trim();
-            if (!text) return showToast('Nothing to copy');
+            const title = titleInput.value.trim();
+            const body = input.value.trim();
+            if (!title && !body) return showToast('Nothing to copy');
+            const fullText = [title, input.value].filter(Boolean).join('\n\n');
             try {
-                await navigator.clipboard.writeText(input.value);
+                await navigator.clipboard.writeText(fullText);
                 showToast('Copied to clipboard');
             } catch {
                 showToast('Copy failed');
@@ -545,11 +680,16 @@
         }
 
         function exportCurrentNoteMd() {
-            const text = input.value.trim();
-            if (!text) return showToast('Note is empty');
-            const { title } = extractTitleAndBody(text);
-            const safeTitle = (title || 'note').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40);
-            const blob = new Blob([input.value], { type: 'text/markdown;charset=utf-8' });
+            const rawTitle = titleInput.value.trim();
+            const rawBody = input.value;
+            if (!rawTitle && !rawBody.trim()) return showToast('Note is empty');
+            const { title } = extractTitleAndBody(rawBody);
+            const finalTitle = rawTitle || title || 'note';
+            const safeTitle = finalTitle.replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40);
+            const mdContent = rawTitle && !rawBody.trimStart().startsWith('# ')
+                ? `# ${rawTitle}\n\n${rawBody}`
+                : rawBody;
+            const blob = new Blob([mdContent], { type: 'text/markdown;charset=utf-8' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
@@ -569,7 +709,11 @@
             }
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm') {
                 e.preventDefault();
-                saveLocalNote();
+                startNewNote();
+            }
+            if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'x' && document.activeElement === input) {
+                e.preventDefault();
+                toggleChecklistItem();
             }
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && document.activeElement === input) {
                 e.preventDefault(); execUndo();
@@ -591,7 +735,11 @@
         }
 
         function extractTitleAndBody(text) {
-            const lines = text.split('\n');
+            const explicitTitle = titleInput ? titleInput.value.trim() : '';
+            if (explicitTitle) {
+                return { title: explicitTitle.substring(0, 100), body: (text || '').trim() };
+            }
+            const lines = (text || '').split('\n');
             let title = lines[0].trim();
             let body = '';
             if (lines.length === 1) {
@@ -614,9 +762,16 @@
             if (currentNoteId) {
                 const history = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
                 const noteIndex = history.findIndex(n => n.id === currentNoteId);
-                if (noteIndex !== -1) {
+                if (noteIndex !== -1 && history[noteIndex].color !== selectedColor) {
                     history[noteIndex].color = selectedColor;
+                    history[noteIndex].date = new Date().toISOString();
+                    history[noteIndex].synced = false;
                     localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+                    updateNoteTimestampsUI(history[noteIndex]);
+                    if (!history[noteIndex].deviceOnly) {
+                        clearTimeout(syncPushTimer);
+                        syncPushTimer = setTimeout(() => { pushSingleNoteToCloud(currentNoteId); }, 1000);
+                    }
                 }
             }
         }
@@ -636,9 +791,12 @@
             }
         }
 
-        function clearEditorState() {
+        function clearEditorState(focusTarget = 'title') {
+            titleInput.value = '';
             input.value = '';
+            localStorage.removeItem(DRAFT_TITLE_KEY);
             localStorage.removeItem(DRAFT_KEY);
+            localStorage.removeItem(CURRENT_NOTE_ID_KEY);
             currentNoteId = null;
             selectColor('gray');
             undoStack = [''];
@@ -657,19 +815,21 @@
             const btnSave = document.getElementById('btn-save-local');
             btnSave.classList.replace('text-amber-500', 'text-gray-600');
             btnSave.classList.replace('dark:text-amber-500', 'dark:text-gray-300');
-            document.getElementById('label-save-local').textContent = 'Save to Device';
+            document.getElementById('label-save-local').textContent = 'Save & New';
             
             updateWordCount();
             updateUndoUI();
-        updateHistoryCountBadge();
-            input.focus();
+            updateHistoryCountBadge();
+            updateNoteTimestampsUI(null);
+            if (focusTarget === 'body') input.focus();
+            else titleInput.focus();
         }
 
         // 1. PUSH TO TASKTRACKR (Direct Injection + New Tab)
         function pushToTaskTrackr() {
-            const text = input.value.trim();
-            if (!text) return showToast('Note is empty');
-            const { title, body } = extractTitleAndBody(text);
+            const hasContent = titleInput.value.trim() || input.value.trim();
+            if (!hasContent) return showToast('Note is empty');
+            const { title, body } = extractTitleAndBody(input.value);
 
             const tempId = 'temp_nt_' + Date.now();
             const nowIso = new Date().toISOString();
@@ -696,14 +856,15 @@
 
         // 2. PUSH TO LOGGR (Direct Injection + New Tab)
         function pushToLoggr() {
-            const text = input.value.trim();
-            if (!text) return showToast('Note is empty');
+            const rawTitle = titleInput.value.trim();
+            const rawBody = input.value.trim();
+            if (!rawTitle && !rawBody) return showToast('Note is empty');
             const now = new Date();
             
             const pendingLogs = JSON.parse(localStorage.getItem('pendingLogs') || '[]');
             pendingLogs.push({
-                attributeName: "Quick Note",
-                attributeValue: text,
+                attributeName: rawTitle || "Quick Note",
+                attributeValue: rawBody || rawTitle,
                 tags: ["notetrackr", "note"],
                 date: now.toISOString(),
                 createdAt: { seconds: Math.floor(now.getTime() / 1000), nanoseconds: 0 },
@@ -717,23 +878,45 @@
             window.open('/log/', '_blank');
         }
 
-        // 3. DONE WRITING (Clears screen for a new note)
-        function saveLocalNote() {
-            const text = input.value.trim();
-            
-            if (!text) {
-                // If they hit done on an empty screen, just clear the draft
-                clearEditorState();
+        function pruneEmptyCurrentNote() {
+            if (!currentNoteId) return;
+            if (titleInput.value.trim() !== '' || input.value.trim() !== '') return;
+            let history = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+            const beforeLen = history.length;
+            history = history.filter(n => n.id !== currentNoteId);
+            if (history.length !== beforeLen) {
+                localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+                deleteNoteFromCloud(currentNoteId);
+                updateHistoryCountBadge();
+            }
+        }
+
+        // 3. START NEW NOTE / SAVE & CLOSE CURRENT NOTE
+        function startNewNote() {
+            const hasContent = titleInput.value.trim() !== '' || input.value.trim() !== '';
+            if (!hasContent) {
+                pruneEmptyCurrentNote();
+                clearEditorState('title');
+                renderHistory();
+                showToast('Ready for new note');
                 return;
             }
-            
-            if (currentNoteId) {
-                // Since it auto-saved while typing, we just close it.
-                showToast('Note Closed (Saved)');
-                clearEditorState();
-            }
-            
+            ensureCurrentNoteSaved();
+            clearEditorState('title');
             renderHistory();
+            showToast('Saved — New Note');
+        }
+
+        function startNewNoteFromDrawer() {
+            const drawer = document.getElementById('history-drawer');
+            if (drawer && !drawer.classList.contains('hidden')) {
+                toggleHistory();
+            }
+            startNewNote();
+        }
+
+        function saveLocalNote() {
+            startNewNote();
         }
 
         function toggleHistory() {
@@ -754,8 +937,13 @@
             const note = history.find(n => n.id === id);
             if (note) {
                 note.pinned = !note.pinned;
+                note.date = new Date().toISOString();
+                note.synced = false;
                 localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
                 renderHistory();
+                if (!note.deviceOnly) {
+                    pushSingleNoteToCloud(id);
+                }
             }
         }
 
@@ -788,7 +976,8 @@
             const note = history.find(n => n.id === id);
             if (!note) return;
             try {
-                await navigator.clipboard.writeText(note.text);
+                const fullText = [note.title ? note.title.trim() : '', note.text || ''].filter(Boolean).join('\n\n');
+                await navigator.clipboard.writeText(fullText);
                 showToast('Copied note');
             } catch {
                 showToast('Copy failed');
@@ -824,7 +1013,7 @@
                         if (n && typeof n.text === 'string') {
                             const id = n.id && !existingIds.has(n.id) ? n.id : 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
                             existingIds.add(id);
-                            history.push({ id, text: n.text, date: n.date || new Date().toISOString(), color: n.color || 'gray', pinned: !!n.pinned, synced: false, deviceOnly: !!n.deviceOnly });
+                            history.push({ id, title: typeof n.title === 'string' ? n.title : '', text: n.text, createdAt: n.createdAt || n.date || new Date().toISOString(), date: n.date || new Date().toISOString(), color: n.color || 'gray', pinned: !!n.pinned, synced: false, deviceOnly: !!n.deviceOnly });
                             added++;
                         }
                     });
@@ -854,8 +1043,8 @@
             const q = (document.getElementById('history-search')?.value || '').trim().toLowerCase();
             history = history.filter(n => {
                 if (historyFilter === 'pinned' && !n.pinned) return false;
-                if (['blue', 'green', 'red'].includes(historyFilter) && n.color !== historyFilter) return false;
-                if (q && !(n.text || '').toLowerCase().includes(q)) return false;
+                if (['gray', 'blue', 'green', 'red'].includes(historyFilter) && (n.color || 'gray') !== historyFilter) return false;
+                if (q && !(n.title || '').toLowerCase().includes(q) && !(n.text || '').toLowerCase().includes(q)) return false;
                 return true;
             });
 
@@ -879,10 +1068,19 @@
 
             list.innerHTML = history.map(note => {
                 const date = formatRelativeTime(note.date);
-                const words = note.text.trim() ? note.text.trim().split(/\s+/).length : 0;
-                const lines = note.text.split('\n');
-                const safeTitle = (lines[0] || '').trim().replace(/</g, "&lt;").replace(/>/g, "&gt;");
-                const safeSnippet = lines.slice(1).join('\n').trim().replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                const combined = [note.title, note.text].filter(Boolean).join(' ');
+                const words = combined.trim() ? combined.trim().split(/\s+/).length : 0;
+                const esc = s => (s || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                let safeTitle = '';
+                let safeSnippet = '';
+                if (note.title && note.title.trim()) {
+                    safeTitle = esc(note.title.trim());
+                    safeSnippet = esc((note.text || '').trim());
+                } else {
+                    const lines = (note.text || '').split('\n');
+                    safeTitle = esc((lines[0] || '').trim());
+                    safeSnippet = esc(lines.slice(1).join('\n').trim());
+                }
                 const borderColor = colorMap[note.color || 'gray'] || colorMap['gray'];
                 const pinIcon = note.pinned ? 'fa-solid text-amber-500 opacity-100' : 'fa-solid opacity-0 group-hover:opacity-100';
                 
@@ -910,7 +1108,7 @@
                         <div class="space-y-1">
                             ${safeTitle ? `<p class="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">${safeTitle}</p>` : ''}
                             ${safeSnippet ? `<p class="text-xs text-gray-600 dark:text-gray-400 whitespace-pre-wrap line-clamp-3 leading-relaxed">${safeSnippet}</p>` : ''}
-                            <div class="pt-1 flex items-center justify-between text-[10px] text-gray-400 font-mono"><span>${words} words</span></div>
+                            <div class="pt-1 flex items-center justify-between text-[10px] text-gray-400 font-mono"><span>${words} words</span><span>Created ${formatNoteTimestamp(getNoteCreatedAt(note))}</span></div>
                         </div>
                     </div>
                 `;
@@ -922,13 +1120,18 @@
             const note = history.find(n => n.id === id);
             if (!note) return;
 
-            if (input.value.trim() && !currentNoteId && input.value !== note.text) {
+            if (currentNoteId && currentNoteId !== id) {
+                pruneEmptyCurrentNote();
+            } else if ((titleInput.value.trim() || input.value.trim()) && !currentNoteId && input.value !== note.text) {
                 // We were drafting a new note. Save it before loading this one.
-                saveLocalNote(); 
+                ensureCurrentNoteSaved();
             }
 
-            input.value = note.text;
-            localStorage.setItem(DRAFT_KEY, note.text);
+            titleInput.value = note.title || '';
+            input.value = note.text || '';
+            localStorage.setItem(DRAFT_TITLE_KEY, titleInput.value);
+            localStorage.setItem(DRAFT_KEY, input.value);
+            localStorage.setItem(CURRENT_NOTE_ID_KEY, note.id);
             selectColor(note.color || 'gray');
             currentNoteId = note.id;
             
@@ -951,13 +1154,14 @@
             const btnSave = document.getElementById('btn-save-local');
             btnSave.classList.replace('text-gray-600', 'text-amber-500');
             btnSave.classList.replace('dark:text-gray-300', 'dark:text-amber-500');
-            document.getElementById('label-save-local').textContent = 'Done Editing';
+            document.getElementById('label-save-local').textContent = 'Done & New';
             
             undoStack = [note.text];
             redoStack = [];
             updateWordCount();
             updateUndoUI();
-        updateHistoryCountBadge();
+            updateHistoryCountBadge();
+            updateNoteTimestampsUI(note);
             
             toggleHistory();
             input.focus();
@@ -1084,8 +1288,22 @@
             if (!isSyncEnabled || !currentUserId || !fbDb || !navigator.onLine) return;
             
             try {
-                const { collection, getDocs, setDoc, doc } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
+                const { collection, getDocs, setDoc, deleteDoc, doc } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
                 const notesRef = collection(fbDb, `users/${currentUserId}/notetrackr_notes`);
+
+                // 0. Flush any offline deletions before pulling from cloud
+                const pendingDeletes = JSON.parse(localStorage.getItem(PENDING_DELETES_KEY) || '[]');
+                const remainingDeletes = [];
+                for (const delId of pendingDeletes) {
+                    try {
+                        await deleteDoc(doc(notesRef, delId));
+                    } catch {
+                        remainingDeletes.push(delId);
+                    }
+                }
+                localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify(remainingDeletes));
+                const pendingDeleteSet = new Set(remainingDeletes);
+
                 const cloudSnapshot = await getDocs(notesRef);
                 
                 let localHistory = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
@@ -1124,6 +1342,7 @@
                 
                 // 2. Pull cloud notes missing locally, or update local if cloud is newer
                 for (const [cloudId, cloudNote] of Object.entries(cloudNotes)) {
+                    if (pendingDeleteSet.has(cloudId)) continue;
                     cloudNote.synced = true; // Guarantee notes pulled from cloud show green icon
                     const localIndex = localHistory.findIndex(n => n.id === cloudId);
                     
@@ -1184,7 +1403,7 @@
                 // Update top bar to confirm ACTUAL cloud success
                 const statusEl = document.getElementById('save-status');
                 if (statusEl && currentNoteId === note.id) {
-                    statusEl.innerHTML = '<i class="fa-solid fa-cloud text-green-500 mr-1"></i><span class="text-green-600 dark:text-green-500">Cloud Saved</span>';
+                    statusEl.innerHTML = '<i class="fa-solid fa-cloud text-green-500 sm:mr-1"></i><span class="hidden sm:inline text-green-600 dark:text-green-500">Cloud Saved</span>';
                     statusEl.classList.remove('opacity-0');
                     clearTimeout(saveTimeout);
                     saveTimeout = setTimeout(() => { statusEl.classList.add('opacity-0'); }, 2000);
@@ -1196,12 +1415,27 @@
             } catch (e) { console.error("Cloud push failed", e); }
         }
 
+        function queuePendingDelete(noteId) {
+            if (!isSyncEnabled) return;
+            const pending = JSON.parse(localStorage.getItem(PENDING_DELETES_KEY) || '[]');
+            if (!pending.includes(noteId)) {
+                pending.push(noteId);
+                localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify(pending));
+            }
+        }
+
         async function deleteNoteFromCloud(noteId) {
-            if (!isSyncEnabled || !currentUserId || !fbDb || !navigator.onLine) return;
+            if (!isSyncEnabled) return;
+            if (!currentUserId || !fbDb || !navigator.onLine) {
+                queuePendingDelete(noteId);
+                return;
+            }
             try {
                 const { doc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
                 await deleteDoc(doc(fbDb, `users/${currentUserId}/notetrackr_notes`, noteId));
-            } catch (e) {}
+            } catch (e) {
+                queuePendingDelete(noteId);
+            }
         }
 
         // Auto-detect shared session from Loggr or returning NoteTrackr sync

@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.38.0-alpha",
+    date: "2026-12-27",
+    changes: [
+        "In NoteTrackr (Note Titles, Effortless New Note Flow, Created/Edited Timestamps, Checklist Toggle & Sync Fixes): Added a dedicated title input (#note-title, Enter to jump to body, privacy blur support) above #note-input in www/notetrackr/index.html, persisting title in notetrackr_history, notetrackr_draft_title, search, copy, Markdown export, TaskTrackr/Loggr pushes, and JSON import/export (falling back to the first line of text for legacy untitled notes); replaced the small header + button with prominent amber + New buttons in both the main header (#btn-new-note) and Device Notes drawer (startNewNoteFromDrawer()), fixed stuck-draft reloads by persisting notetrackr_current_note_id and calling ensureCurrentNoteSaved() before clearing, and standardized #btn-save-local to Save & New / Done & New; added #note-timestamps (#note-created-at and #note-edited-at via getNoteCreatedAt(), formatNoteTimestamp(), and updateNoteTimestampsUI()) below #note-title and Created timestamps on Device Notes cards; added toggleChecklistItem() with a toolbar checkmark button and Ctrl/Cmd+Shift+X shortcut to toggle - [ ] / - [x] checkboxes; fixed cloud sync gaps so selectColor() and togglePin() mark notes unsynced and push to Firestore, added notetrackr_pending_deletes (queuePendingDelete(), flushed in syncAllNotes()) so offline deletions are not resurrected on reconnect, made #save-status visible as a compact icon on mobile, added random suffixes to local_<ms>_<rand> IDs, added pruneEmptyCurrentNote() on note switch/new, and added a Gray (untagged) filter pill in #history-filter-pills; documented the Device-First / Instant-Load / Background-Sync architecture in www/notetrackr/index.html and www/notetrackr/README.md; and rebuilt www/output.css. Bumped www/version.js to v18.38.0-alpha."
+    ]
+},
+    {
     version: "v18.37.0-alpha",
     date: "2026-12-27",
     changes: [
