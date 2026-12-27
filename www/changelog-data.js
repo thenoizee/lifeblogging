@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.37.0-alpha",
+    date: "2026-12-27",
+    changes: [
+        "In MoneyManagr (IOU Date/Time, Amount & Direction Editing, Global + IOU, Row Timestamps & Partial Settlements): Added a Date & Time (datetime-local) input (#deposit-datetime) with a Now reset button (resetDepositDatetimeNow()) to #deposit-modal (defaulting to current local time on open and persisting custom date/time + originalDate on save, with txType: 'iou' and settled: false for people); updated #transaction-details-modal so person IOUs display 'Edit IOU' with 'IOU Date & Time', clean Logged/Settled metadata, hidden Split button, and editable amount and direction (I Paid / They Paid via #txn-iou-edit-amount-box and setTxnIouDirection()) that automatically apply the balance delta to the person's pot; added a global + IOU button (openGlobalIouModal()) in the IOUs tab header with a Person selector (#deposit-person-picker-wrap) supporting both new and legacy (!p.type) people; added HH:MM timestamps to IOU activity rows in renderIouActivity() and pot-details-modal history; and added Partial Settlements in #iou-settlement-modal (#iou-settle-partial-amount, setIouSettleFullAmount()) to settle a custom portion of an unsettled IOU while keeping the remainder open. Bumped www/version.js to v18.37.0-alpha.",
+        "In Service Worker (www/sw.js): Hardened the stale-while-revalidate networkFetch background cache write to await cache.put() inside a try/catch so aborted or content-length-mismatched responses during reloads do not leave partial cache entries or unhandled rejections."
+    ]
+},
+    {
     version: "v18.36.0-alpha",
     date: "2026-12-27",
     changes: [

@@ -237,9 +237,13 @@ self.addEventListener('fetch', event => {
 
         // Only bypass browser HTTP cache for unversioned HTML/JS/CSS so immutable assets don't re-validate on every SWR refresh
         const fetchOptions = isImmutableAsset ? {} : { cache: 'no-cache' };
-        const networkFetch = fetch(event.request, fetchOptions).then(networkResponse => {
+        const networkFetch = fetch(event.request, fetchOptions).then(async networkResponse => {
           if (networkResponse && networkResponse.status === 200) {
-            cache.put(event.request, networkResponse.clone());
+            try {
+              await cache.put(event.request, networkResponse.clone());
+            } catch (e) {
+              // Ignore truncated/aborted stream cache writes (e.g. ERR_CONTENT_LENGTH_MISMATCH during reload)
+            }
           }
           return networkResponse;
         }).catch(() => null);
