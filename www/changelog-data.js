@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.39.0-alpha",
+    date: "2026-12-27",
+    changes: [
+        "In RecipeManagr (Flowchart V2 Unification, Section-Scoped Ingredient Matching, Cook Mode Progress Persistence & Editor UX): Unified Recipe Details, Cook Mode, and the V2 Flowchart in www/recipemanagr/index.html around explicit step.inputs ingredient IDs as the single source of truth when present, falling back to section-scoped matching (resolveSectionTargetIngredients()) and specificity/quantity-aware disambiguation (getIngredientMatchProfile(), scoreStepIngredientMatch(), selectBestMatchingIngredients(), cleanIngredientNameForMatch()) for V1 recipes and unmodified steps; updated renderCookStep() to claim each matched ingredient on the first step that uses it (0..currentIdx) so later steps referencing already-used ingredients keep them crossed off without re-highlighting; added per-recipe Cook Mode step/scale/unit persistence in localStorage (cookModeProgressByRecipe, saveCookModeProgress(), clearCookModeProgress()) plus a persistent top-right Cook Mode corner pill (#floating-cook-dock, renderCookModeCornerDock()) and Cook Mode Hub modal (#cook-mode-hub-modal, openCookModeHub()) to resume or reset in-progress recipes; redesigned Stage 3 of #add-recipe-form with a wider desktop container (max-w-[96vw] xl:max-w-[1440px]), side-by-side Ingredients & Instructions cards with live item/step counts, a mobile Both/Ingredients/Instructions switcher (switchBuilderStage3View()), Yield/Servings moved to Stage 2, wider ingredient name fields, distinct orange/teal section header cards with direct + Item / + Step buttons, collapsible Flowchart Inputs (<details>) with separate Ingredients and Previous Steps groups (dimming already-used items while keeping them selectable) and full ingredient names; fixed buildV2FlowchartHTML() cell-collision overwrites via topological sorting and column-advancing placement (isRangeFree(), occupyRange()) plus branch-based ingredient ordering (firstStepIndexByIngId); and upgraded #live-flowchart-preview-container with drag-to-pan, left/right scroll buttons, 100%/75%/Fit zoom controls (setLiveFlowchartZoom(), applyLiveFlowchartZoom()), and a live coverage bar (#live-flowchart-coverage-bar, renderLiveFlowchartCoverage(), focusBuilderRowById()) highlighting any unlinked ingredients or steps. Rebuilt www/output.css and bumped www/version.js to v18.39.0-alpha."
+    ]
+},
+    {
     version: "v18.38.0-alpha",
     date: "2026-12-27",
     changes: [
