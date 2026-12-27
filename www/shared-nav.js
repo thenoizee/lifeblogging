@@ -226,8 +226,8 @@ export class AppNavigation {
         if (document.getElementById('nav-command-palette-modal')) return;
 
         const paletteHtml = `
-        <div id="nav-command-palette-modal" class="hidden fixed inset-0 z-[2147483647] bg-gray-800/60 dark:bg-gray-900/80 backdrop-blur-sm flex flex-col items-center p-4 pt-4 sm:pt-[15vh] sm:p-6 transition-opacity duration-200 opacity-0">
-            <div class="w-full max-w-2xl bg-white dark:bg-gray-800 shadow-2xl rounded-2xl overflow-hidden ring-1 ring-black/5 dark:ring-white/10 flex flex-col">
+        <div id="nav-command-palette-modal" class="hidden fixed inset-0 z-[2147483647] bg-black/50 flex flex-col items-center p-4 pt-4 sm:pt-[15vh] sm:p-6 transition-opacity duration-200 opacity-0">
+            <div class="w-full max-w-2xl bg-white dark:bg-gray-800 shadow-lg rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-700 flex flex-col">
                 <div class="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center">
                     <i class="fa-solid fa-bolt text-${this.themeColor}-500 mr-3 text-lg"></i>
                     <input id="nav-command-input" type="text" placeholder="Search apps, or type 'task', 'water', 'log'..." class="flex-1 bg-transparent border-none outline-none text-lg text-gray-800 dark:text-gray-200 placeholder-gray-400" autocomplete="off">
@@ -833,8 +833,8 @@ export class AppNavigation {
             `;
         } else {
         headerHtml = `
-<div id="nav-notifications-modal" class="hidden fixed inset-0 z-[2147483647] bg-gray-800/40 dark:bg-gray-900/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 sm:p-6 transition-opacity duration-300 opacity-0">
-    <div class="w-full max-w-3xl max-h-[85vh] flex flex-col bg-white dark:bg-gray-800 shadow-2xl rounded-2xl overflow-hidden">
+<div id="nav-notifications-modal" class="hidden fixed inset-0 z-[2147483647] bg-black/50 flex flex-col items-center justify-center p-4 sm:p-6 transition-opacity duration-300 opacity-0">
+    <div class="w-full max-w-3xl max-h-[85vh] flex flex-col bg-white dark:bg-gray-800 shadow-lg border border-gray-200 dark:border-gray-700 rounded-2xl overflow-hidden">
         <div class="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/80">
             <h2 class="text-lg font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
                 <i class="fa-regular fa-bell"></i> Notifications
@@ -923,20 +923,20 @@ export class AppNavigation {
                         ` : ''}
                     </div>
 
-                    <nav class="hidden md:flex items-center gap-0.5 lg:gap-1 bg-gray-100/80 shadow-inner dark:bg-gray-800/70 p-1 rounded-lg border border-${this.themeColor}-100 dark:border-gray-700/50 overflow-x-auto hide-scroll min-w-0 max-w-full">
+                    <nav class="hidden md:flex items-center gap-0.5 lg:gap-1 bg-gray-100/80 shadow-inner dark:bg-gray-800/70 p-1 rounded-lg border border-${this.themeColor}-100 dark:border-gray-700/50 overflow-x-auto hide-scroll min-w-0 shrink">
                         ${this.tabs.map(tab => `
-                            <button class="nav-tab-btn px-2 lg:px-3 xl:px-4 py-1.5 rounded-md text-[11px] lg:text-xs xl:text-sm font-semibold text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 transition-all duration-300 ease-in-out whitespace-nowrap shrink-0" data-tab="${tab.id}">
-                                <i class="fa-solid ${tab.icon} mr-1 lg:mr-1.5"></i>${tab.label}
+                            <button class="nav-tab-btn px-2 lg:px-2.5 xl:px-3.5 py-1.5 rounded-md text-[11px] lg:text-xs xl:text-sm font-semibold text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 transition-all duration-300 ease-in-out whitespace-nowrap shrink-0" data-tab="${tab.id}">
+                                <i class="fa-solid ${tab.icon} mr-1"></i>${tab.label}
                             </button>
                         `).join('')}
                     </nav>
 
-                    <div class="flex items-center gap-1 sm:gap-1.5 lg:gap-2 shrink min-w-0 justify-end">
+                    <div class="flex items-center gap-1 sm:gap-1.5 lg:gap-2 shrink-0 justify-end">
                             ${this.search ? `
-                            <div class="hidden sm:block relative mx-0.5 lg:mx-1 shrink min-w-0">
+                            <div class="hidden sm:block relative mx-0.5 shrink-0">
                                  <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-[10px] md:text-xs pointer-events-none"></i>
                                  <input type="search" id="${this.search.id}" placeholder="${this.search.placeholder || 'Search...'}" 
-                                    class="bg-gray-100 dark:bg-gray-800/80 border-none text-gray-600 dark:text-gray-300 text-[11px] md:text-xs rounded-lg py-1 pl-7 pr-2 md:py-1.5 w-24 sm:w-28 lg:w-36 xl:w-48 focus:w-32 sm:focus:w-36 lg:focus:w-44 xl:focus:w-52 focus:ring-2 focus:ring-${this.themeColor}-500 focus:outline-none transition-all min-w-0">
+                                    class="bg-gray-100 dark:bg-gray-800/80 border-none text-gray-600 dark:text-gray-300 text-[11px] md:text-xs rounded-lg py-1 pl-7 pr-2 md:py-1.5 w-20 sm:w-24 lg:w-28 xl:w-44 focus:w-28 sm:focus:w-32 lg:focus:w-36 xl:focus:w-52 focus:ring-2 focus:ring-${this.themeColor}-500 focus:outline-none transition-all min-w-0">
                             </div>
                             ` : ''}
 
@@ -953,9 +953,9 @@ export class AppNavigation {
                                     <span id="nav-bell-badge" class="hidden absolute top-1 md:top-0 right-1 md:right-0 w-3 h-3 bg-red-500 rounded-full border-2 border-white dark:border-gray-800"></span>
                                 </button>
                                 
-                                <div id="nav-notifications-menu" class="hidden absolute top-full left-0 md:left-auto md:right-0 mt-2 w-80 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-100 dark:border-gray-700 overflow-hidden transform origin-top-left md:origin-top-right transition-all duration-200" style="position: absolute; z-index: 2147483647;">
+                                <div id="nav-notifications-menu" class="hidden absolute top-full left-0 md:left-auto md:right-0 mt-2 w-80 bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 overflow-hidden transform origin-top-left md:origin-top-right transition-all duration-200" style="position: absolute; z-index: 2147483647;">
                                     <div class="p-3 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/80">
-                                        <h3 class="text-xs font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wider">Notifications</h3>
+                                        <h3 class="text-xs font-semibold text-gray-700 dark:text-gray-200">Notifications</h3>
                                         <div class="flex items-center gap-3">
                                             <button id="nav-expand-notifications" class="text-[10px] text-gray-500 hover:text-${this.themeColor}-500 dark:hover:text-${this.themeColor}-400 transition-colors" title="Open Full Screen"><i class="fa-solid fa-expand"></i></button>
                                             <button id="nav-clear-notifications" class="text-[10px] text-${this.themeColor}-600 dark:text-${this.themeColor}-400 hover:underline">Clear All</button>
@@ -1801,7 +1801,7 @@ export class AppNavigation {
             if (this._swUpdateToastShown) return;
             this._swUpdateToastShown = true;
             this.showToast('New suite update available', 'success', {
-                icon: 'fa-sparkles text-indigo-400',
+                icon: 'fa-arrow-rotate-right text-indigo-400',
                 duration: 12000,
                 action: {
                     text: 'Reload',
