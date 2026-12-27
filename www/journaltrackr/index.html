@@ -1318,6 +1318,88 @@
             nav.switchTab('timeline'); 
         });
 
+        const compressImage = (file, maxWidth = 1400, quality = 0.8) => {
+            if (!file || !file.type || !file.type.startsWith('image/') || file.type === 'image/gif' || file.type === 'image/svg+xml') {
+                return Promise.resolve(file);
+            }
+            const safeBaseName = (file.name ? file.name.replace(/\.[^/.]+$/, '') : 'photo').replace(/[^a-zA-Z0-9._-]/g, '_');
+
+            return new Promise((resolve) => {
+                let settled = false;
+                let objectUrl = null;
+                const finish = (result) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(safetyTimer);
+                    if (objectUrl) {
+                        try { URL.revokeObjectURL(objectUrl); } catch (_) {}
+                        objectUrl = null;
+                    }
+                    resolve(result);
+                };
+
+                const safetyTimer = setTimeout(() => finish(file), 10000);
+
+                const processSrc = (src) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        try {
+                            const maxDim = Math.max(img.width, img.height);
+                            const ratio = maxDim > maxWidth ? maxWidth / maxDim : 1;
+                            const targetW = Math.max(1, Math.round(img.width * ratio));
+                            const targetH = Math.max(1, Math.round(img.height * ratio));
+
+                            const canvas = document.createElement('canvas');
+                            canvas.width = targetW;
+                            canvas.height = targetH;
+                            const ctx = canvas.getContext('2d');
+                            if (!ctx) return finish(file);
+                            ctx.drawImage(img, 0, 0, targetW, targetH);
+
+                            canvas.toBlob(
+                                (blob) => {
+                                    try {
+                                        ctx.clearRect(0, 0, canvas.width, canvas.height);
+                                        canvas.width = 0;
+                                        canvas.height = 0;
+                                        img.src = '';
+                                    } catch (_) {}
+                                    if (blob) {
+                                        blob.name = safeBaseName + '.jpg';
+                                        finish(blob);
+                                    } else {
+                                        finish(file);
+                                    }
+                                },
+                                'image/jpeg',
+                                quality
+                            );
+                        } catch (err) {
+                            console.warn('[JournalTrackr] Image compression failed, using original file:', err);
+                            finish(file);
+                        }
+                    };
+                    img.onerror = () => finish(file);
+                    img.src = src;
+                };
+
+                if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+                    try {
+                        objectUrl = URL.createObjectURL(file);
+                        processSrc(objectUrl);
+                        return;
+                    } catch (_) {
+                        objectUrl = null;
+                    }
+                }
+
+                const reader = new FileReader();
+                reader.onload = (event) => processSrc(event.target.result);
+                reader.onerror = () => finish(file);
+                reader.readAsDataURL(file);
+            });
+        };
+
         els.form.addEventListener('submit', async (e) => {
             e.preventDefault();
             if (!currentUser) return;
@@ -1329,8 +1411,12 @@
 
             try {
                 if (imageFile) {
-                    const imageRef = ref(storage, `users/${currentUser.uid}/journal/${Date.now()}_${imageFile.name}`);
-                    await uploadBytes(imageRef, imageFile);
+                    const processedFile = await compressImage(imageFile);
+                    const imageRef = ref(storage, `users/${currentUser.uid}/journal/${Date.now()}_${processedFile.name || imageFile.name}`);
+                    await uploadBytes(imageRef, processedFile, {
+                        contentType: processedFile.type || imageFile.type || 'image/jpeg',
+                        cacheControl: 'public, max-age=31536000, immutable'
+                    });
                     imageUrl = await getDownloadURL(imageRef);
                 }
 

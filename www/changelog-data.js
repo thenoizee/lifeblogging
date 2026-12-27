@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.40.0-alpha",
+    date: "2026-12-27",
+    changes: [
+        "In Suite-Wide Firebase Storage Upload Optimizations (Client-Side Image Compression & Immutable Browser Caching): Added mobile-safe client-side compressImage() helpers (canvas downscaling to max 1400px JPEG via URL.createObjectURL with FileReader fallback, 10s safety timeout, and raw Blob + .name for iOS WebKit compatibility) to www/journaltrackr/index.html (quality 0.8) and www/warrantytrackr/index.html (quality 0.82 in uploadFiles(), passing non-image attachments like PDFs and GIF/SVG files through untouched) so raw camera photos are compressed before upload; and added cacheControl: 'public, max-age=31536000, immutable' to Firebase Storage uploadBytes() / uploadBytesResumable() metadata across all six Storage-backed apps (www/foodtrackr/index.html, www/journaltrackr/index.html, www/planttrackr/index.html, www/recipemanagr/index.html, www/vehiclemanagr/index.html, and www/warrantytrackr/index.html) so browsers cache uploaded photos long-term instead of re-downloading them. Bumped www/version.js to v18.40.0-alpha."
+    ]
+},
+    {
     version: "v18.39.0-alpha",
     date: "2026-12-27",
     changes: [
