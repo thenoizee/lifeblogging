@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.40.1-alpha",
+    date: "2026-12-27",
+    changes: [
+        "In FoodTrackr (SyntaxError Fix, Mobile-Safe Image Compression & Upload Error Toast): Fixed an Uncaught SyntaxError: Unexpected end of input in switchTab() in www/foodtrackr/index.html caused by a missing location.hash assignment and closing brace in the history.pushState else branch; upgraded compressImage() to use URL.createObjectURL() (with FileReader fallback), a 10s safety timeout, try/catch canvas guards, GIF/SVG bypass, and sanitized blob.name values; and surfaced a showToast() error when #manual-photo upload fails instead of failing silently. Bumped www/version.js to v18.40.1-alpha."
+    ]
+},
+    {
     version: "v18.40.0-alpha",
     date: "2026-12-27",
     changes: [

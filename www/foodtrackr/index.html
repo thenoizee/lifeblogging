@@ -2657,32 +2657,72 @@ const scaleNutrientsFromBase = (bn, grams) => {
 };
 
 const compressImage = (file, maxWidth = 800) => {
+          if (!file || !file.type || !file.type.match(/image.*/) || file.type === 'image/gif' || file.type === 'image/svg+xml') {
+              return Promise.resolve(file);
+          }
+          const safeBaseName = (file.name ? file.name.replace(/\.[^/.]+$/, '') : 'photo').replace(/[^a-zA-Z0-9._-]/g, '_');
+
           return new Promise((resolve) => {
-              if (!file || !file.type || !file.type.match(/image.*/)) return resolve(file);
-              const reader = new FileReader();
-              reader.onload = (e) => {
+              let settled = false;
+              let objectUrl = null;
+              const finish = (result) => {
+                  if (settled) return;
+                  settled = true;
+                  clearTimeout(safetyTimer);
+                  if (objectUrl) {
+                      try { URL.revokeObjectURL(objectUrl); } catch (_) {}
+                      objectUrl = null;
+                  }
+                  resolve(result);
+              };
+
+              const safetyTimer = setTimeout(() => finish(file), 10000);
+
+              const processSrc = (src) => {
                   const img = new Image();
                   img.onload = () => {
-                      const ratio = Math.min(maxWidth / img.width, maxWidth / img.height, 1);
-                      if (ratio >= 1 && file.size < 500000) return resolve(file);
-                      const canvas = document.createElement('canvas');
-                      canvas.width = Math.round(img.width * ratio);
-                      canvas.height = Math.round(img.height * ratio);
-                      const ctx = canvas.getContext('2d');
-                      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                      canvas.toBlob((blob) => {
-                          ctx.clearRect(0, 0, canvas.width, canvas.height);
-                          img.src = ''; 
-                          canvas.width = 0; canvas.height = 0;
-                          if (!blob) return resolve(file);
-                          blob.name = (file.name ? file.name.replace(/\.[^/.]+$/, "") : 'photo') + ".jpg";
-                          resolve(blob);
-                      }, 'image/jpeg', 0.7);
+                      try {
+                          const ratio = Math.min(maxWidth / img.width, maxWidth / img.height, 1);
+                          if (ratio >= 1 && file.size < 500000) return finish(file);
+                          const canvas = document.createElement('canvas');
+                          canvas.width = Math.max(1, Math.round(img.width * ratio));
+                          canvas.height = Math.max(1, Math.round(img.height * ratio));
+                          const ctx = canvas.getContext('2d');
+                          if (!ctx) return finish(file);
+                          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                          canvas.toBlob((blob) => {
+                              try {
+                                  ctx.clearRect(0, 0, canvas.width, canvas.height);
+                                  canvas.width = 0;
+                                  canvas.height = 0;
+                                  img.src = '';
+                              } catch (_) {}
+                              if (!blob) return finish(file);
+                              blob.name = safeBaseName + '.jpg';
+                              finish(blob);
+                          }, 'image/jpeg', 0.7);
+                      } catch (err) {
+                          console.warn('[FoodTrackr] Image compression failed, using original file:', err);
+                          finish(file);
+                      }
                   };
-                  img.onerror = () => resolve(file);
-                  img.src = e.target.result;
+                  img.onerror = () => finish(file);
+                  img.src = src;
               };
-              reader.onerror = () => resolve(file);
+
+              if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+                  try {
+                      objectUrl = URL.createObjectURL(file);
+                      processSrc(objectUrl);
+                      return;
+                  } catch (_) {
+                      objectUrl = null;
+                  }
+              }
+
+              const reader = new FileReader();
+              reader.onload = (e) => processSrc(e.target.result);
+              reader.onerror = () => finish(file);
               reader.readAsDataURL(file);
           });
       };
@@ -8958,9 +8998,11 @@ const switchTab = (tabId) => {
         }
     }
     
-    if(history.pushState) {
+    if (history.pushState) {
         history.pushState(null, null, `#${tabId}`);
     } else {
+        location.hash = `#${tabId}`;
+    }
     if (tabId === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
     if (tabId === 'foods-meals' && typeof renderMyFoods === 'function') renderMyFoods();
     if (tabId === 'history' && typeof renderHistoryTable === 'function') renderHistoryTable();
@@ -9303,6 +9345,7 @@ const switchTab = (tabId) => {
                   finalImageUrl = await getDownloadURL(snapshot.ref);
               } catch (e) {
                   console.error("Image upload failed", e);
+                  showToast("Photo upload failed — entry will be saved without the photo.", "error");
               }
           }
 
