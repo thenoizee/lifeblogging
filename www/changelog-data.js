@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.42.0-alpha",
+    date: "2026-12-28",
+    changes: [
+        "In TaskTrackr (Overview Day Panel Theme, Adjacent Month Events, Calendar Quick Views & Mobile Sync Indicator): Lightened .overview-day-panel in www/tasktrackr/index.html from background: var(--bg) to background: var(--card) (with matching dark-mode border) so the right-side daily view panel matches the rest of the calendar card; updated renderOverview() month mode to extend the visible window across leading and trailing days of adjacent months (raising the multi-day loop limit to 45) and render outside-month day cells and events via renderMonthDayCell() with faded, italicised, clickable styling; added a Quick Views popover (#overview-quick-views-btn / #overview-quick-views-popover) in the Overview calendar header to toggle individual synced calendars without affecting the bottom task list, save named calendar presets (+ Save Current), solo-switch to a preset by clicking its name (selectOnlyOverviewCalendarPreset()), or combine/toggle multiple presets at once via each preset's checkbox (toggleOverviewCalendarPreset()), persisting overviewHiddenCalendars, calendarPresets, and activeCalendarPresets to localStorage and Firebase settings; and wired window.updateSyncStatus() to SharedNav's top-bar #nav-sync-indicator (nav.setSyncStatus()) and the toolbar's Force Sync icon (#toolbar-sync-icon) with a cleared timeout guard so syncing, synced, and error states are visible on mobile. Rebuilt www/output.css and bumped www/version.js to v18.42.0-alpha."
+    ]
+},
+    {
     version: "v18.41.0-alpha",
     date: "2026-12-28",
     changes: [
