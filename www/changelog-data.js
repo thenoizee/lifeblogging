@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.44.0-alpha",
+    date: "2026-12-28",
+    changes: [
+        "In VidTrackr (Mobile & Non-Desktop Sync & Detail Load Optimization): Added options.priority support to window.fetchTMDB() so renderDetail() and loadEpisodes() fetch with high priority instead of queueing behind low-priority background requests; parallelized Firestore notes, watchlist, collections, and comments getDoc() reads alongside TMDB detail fetches; updated localHistoryFetch() to read directly from window.fullHistoryMemoryCache in RAM without re-parsing localStorage, removed redundant full-show and limit(200) Firestore queries, and raced the targeted itemId query against a 1200ms timeout when RAM history is available; parallelized loadEpisodes() TMDB season fetches with season history lookups; added window.loadRatingsCache(), window.persistRatingsCache(), and window.touchRatingsSyncMeta() (stamping ratingsUpdatedAt on users/{uid}/meta/sync) so syncUserRatings() boots instantly from localStorage and skips full collection reads when ratings are unchanged; moved the services/trakt getDoc() call into the startup Promise.all instead of blocking onSnapshot attachment; and removed the artificial 50ms per-batch sleep in loadUpNext() while raising mobile batch/chunk sizes (8 in loadUpNext, 10 in enrichTMDBImages).",
+        "In Public Profile & Account Settings (VidTrackr Hall of Favourites): Added a Hall of Favourites visibility toggle (#toggle-show-favorites / showFavorites) in www/account/index.html that syncs a slimmed publicFavorites snapshot onto users/{uid}/settings/profile via syncPublicFavoritesSnapshot() (and kept it updated from www/vidtrackr/index.html via window.syncPublicFavoritesFromVidTrackr() on render, import, and removal) so public profiles can display favourites without hitting private collection permission errors; added #section-favorites, a jump pill, and a detail modal in www/public/index.html grouped into separate Movies, TV Shows, and Episodes sub-sections with count badges, fixed 4-digit year formatting (formatFavDate()) so numeric years no longer render as 1 Jan 1970, and added lazy TMDB poster/still and release-date hydration. Rebuilt www/output.css and bumped www/version.js to v18.44.0-alpha."
+    ]
+},
+    {
     version: "v18.43.0-alpha",
     date: "2026-12-28",
     changes: [

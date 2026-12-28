@@ -662,6 +662,51 @@ const PLACEHOLDER_IMG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000
     };
 
     /**
+     * Cache userRatings & userRatingDetails in localStorage for instant 0ms boot,
+     * and stamp users/{uid}/meta/sync.ratingsUpdatedAt so unchanged devices skip full collection reads.
+     */
+    window.loadRatingsCache = function(uid) {
+        if (!uid) return false;
+        try {
+            const raw = localStorage.getItem(`vidtrackr_ratings_cache_${uid}`);
+            if (!raw) return false;
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) return false;
+            parsed.forEach(([k, rating, ratedAt]) => {
+                userRatings.set(k, rating);
+                if (!isNaN(Number(k))) userRatings.set(Number(k), rating);
+                if (ratedAt !== undefined) {
+                    userRatingDetails.set(k, { rating, ratedAt });
+                    if (!isNaN(Number(k))) userRatingDetails.set(Number(k), { rating, ratedAt });
+                }
+            });
+            return parsed.length > 0;
+        } catch (e) { return false; }
+    };
+
+    window.persistRatingsCache = function(uid) {
+        if (!uid) return;
+        try {
+            const entries = [];
+            userRatings.forEach((rating, k) => {
+                if (typeof k === 'string') {
+                    const detail = userRatingDetails.get(k);
+                    entries.push([k, rating, detail?.ratedAt || null]);
+                }
+            });
+            localStorage.setItem(`vidtrackr_ratings_cache_${uid}`, JSON.stringify(entries));
+        } catch (e) {}
+    };
+
+    window.touchRatingsSyncMeta = function(uid) {
+        if (!uid) return;
+        const ts = new Date().toISOString();
+        try { localStorage.setItem(`vidtrackr_ratings_ts_${uid}`, ts); } catch (e) {}
+        window.persistRatingsCache(uid);
+        setDoc(doc(db, `users/${uid}/meta`, 'sync'), { ratingsUpdatedAt: ts }, { merge: true }).catch(() => {});
+    };
+
+    /**
      * Trakt-style delta sync: reads 1 tiny meta/sync doc; if unchanged, returns RAM cache with 0 history reads.
      * If changed and we already have history in RAM, fetches only docs with watchedAt > newestWatchedAt.
      */
@@ -961,7 +1006,7 @@ if (headerRight) {
 
         // --- Helpers ---
         // Define fetchTMDB globally and attach to window so inline handlers and nested functions can always access it
-        window.fetchTMDB = async (endpoint) => {
+        window.fetchTMDB = async (endpoint, options = {}) => {
             // Speed up loading by caching responses in sessionStorage so UI doesn't block on revisit
             const isSearch = endpoint.includes('/search/');
             const cacheKey = `vt_tmdb_${endpoint}`;
@@ -1002,9 +1047,9 @@ if (headerRight) {
             if (!window._inflightTMDB) window._inflightTMDB = new Map();
 
             const execFetch = async () => {
-                // Prioritize search requests to jump the browser's network queue instantly.
-                // Background tasks get 'low' priority so they don't block user interactions.
-                const fetchOptions = isSearch ? { cache: 'reload', priority: 'high' } : { priority: 'low' };
+                // Prioritize search requests and user-facing detail views; background tasks get 'low' priority.
+                const reqPriority = isSearch ? 'high' : (options.priority || 'low');
+                const fetchOptions = isSearch ? { cache: 'reload', priority: 'high' } : { priority: reqPriority };
                 const res = await fetch(url, fetchOptions);
                 if (!res.ok) {
                     // Only log unexpected errors (404s on episode checks are normal when a season/show has ended)
@@ -1148,9 +1193,9 @@ if (headerRight) {
             if (window.VIDTRACKR_DEBUG) console.time('enrichTMDBImages');
             const chunks = [];
             
-            // PERFORMANCE FIX: Throttle TMDB concurrency on mobile/low-memory devices (iOS doesn't expose deviceMemory)
+            // PERFORMANCE FIX: Slightly throttle TMDB concurrency on mobile/low-memory devices without starving loads
             const isConstrained = (navigator.deviceMemory && navigator.deviceMemory < 4) || window.innerWidth < 768;
-            const chunkSize = isConstrained ? 6 : 20;
+            const chunkSize = isConstrained ? 10 : 20;
             if (window.VIDTRACKR_DEBUG && isConstrained) console.debug("[Debug] Mobile/low-memory device detected. Reducing TMDB fetch chunk size to 6.");
             
             // OPTIMIZATION: Maximize TMDB's 50 req/sec limit (reduced on low RAM devices)
@@ -1629,6 +1674,7 @@ if (headerRight) {
             try {
                 await deleteDoc(doc(db, `users/${currentUser.uid}/favorites`, docId));
                 showToast('Removed from Favourites');
+                if (window.syncPublicFavoritesFromVidTrackr) window.syncPublicFavoritesFromVidTrackr();
                 const card = btn.closest('.relative.card');
                 if(card) {
                     card.style.transition = 'all 0.3s';
@@ -1720,6 +1766,7 @@ if (headerRight) {
                 userRatings.delete(parseInt(id));
                 userRatingDetails.delete(String(id));
                 userRatingDetails.delete(parseInt(id));
+                if (currentUser) window.touchRatingsSyncMeta(currentUser.uid);
                 if (window.VIDTRACKR_DEBUG) console.debug(`[Debug] Rating removed for ID: ${id}`);
                 showToast('Rating removed');
                 
@@ -3059,27 +3106,42 @@ async function runSmart(cacheKey, fetcherFn, rendererFn, ttlMs = 120000) { // 2 
             // First load any locally saved ratings (from imports/offline saves) so they persist
             if (currentUser) {
                 try {
-                    const localRatingsSnap = await getDocs(collection(db, `users/${currentUser.uid}/ratings`));
-                    localRatingsSnap.forEach(doc => {
-                        const d = doc.data();
-                        const keyStr = String(doc.id);
-                        const keyInt = parseInt(doc.id);
-                        userRatings.set(keyStr, d.rating);
-                        userRatings.set(keyInt, d.rating);
-                        userRatingDetails.set(keyStr, { rating: d.rating, ratedAt: d.ratedAt });
-                        userRatingDetails.set(keyInt, { rating: d.rating, ratedAt: d.ratedAt });
-                        
-                        if (d.tmdbId) {
-                            userRatings.set(String(d.tmdbId), d.rating);
-                            userRatings.set(parseInt(d.tmdbId), d.rating);
-                            userRatingDetails.set(String(d.tmdbId), { rating: d.rating, ratedAt: d.ratedAt });
-                            userRatingDetails.set(parseInt(d.tmdbId), { rating: d.rating, ratedAt: d.ratedAt });
+                    const localRatingsTsKey = `vidtrackr_ratings_ts_${currentUser.uid}`;
+                    const localRatingsTs = localStorage.getItem(localRatingsTsKey) || '';
+                    let remoteRatingsTs = '';
+                    try {
+                        const metaSnap = await getDoc(doc(db, `users/${currentUser.uid}/meta`, 'sync'));
+                        if (metaSnap.exists()) remoteRatingsTs = metaSnap.data().ratingsUpdatedAt || '';
+                    } catch (e) {}
+
+                    const hasCachedRatings = userRatings.size > 0;
+                    if (hasCachedRatings && remoteRatingsTs && remoteRatingsTs === localRatingsTs) {
+                        // Ratings unchanged since last sync — 0 collection reads!
+                    } else {
+                        const localRatingsSnap = await getDocs(collection(db, `users/${currentUser.uid}/ratings`));
+                        localRatingsSnap.forEach(dSnap => {
+                            const d = dSnap.data();
+                            const keyStr = String(dSnap.id);
+                            const keyInt = parseInt(dSnap.id);
+                            userRatings.set(keyStr, d.rating);
+                            userRatings.set(keyInt, d.rating);
+                            userRatingDetails.set(keyStr, { rating: d.rating, ratedAt: d.ratedAt });
+                            userRatingDetails.set(keyInt, { rating: d.rating, ratedAt: d.ratedAt });
+                            
+                            if (d.tmdbId) {
+                                userRatings.set(String(d.tmdbId), d.rating);
+                                userRatings.set(parseInt(d.tmdbId), d.rating);
+                                userRatingDetails.set(String(d.tmdbId), { rating: d.rating, ratedAt: d.ratedAt });
+                                userRatingDetails.set(parseInt(d.tmdbId), { rating: d.rating, ratedAt: d.ratedAt });
+                            }
+                        });
+                        window.persistRatingsCache(currentUser.uid);
+                        if (remoteRatingsTs) try { localStorage.setItem(localRatingsTsKey, remoteRatingsTs); } catch (e) {}
+                        if (localRatingsSnap.size > 0) {
+                            if (document.getElementById('up-next-container') && !document.getElementById('up-next-container').classList.contains('hidden')) loadUpNext();
+                            if (document.getElementById('last-watched-container') && !document.getElementById('last-watched-container').classList.contains('hidden')) loadLastWatched();
+                            if (location.hash.startsWith('#history') && document.getElementById('history-list-container')) renderHistory(window.historyPage || 1);
                         }
-                    });
-                    if (localRatingsSnap.size > 0) {
-                        if (document.getElementById('up-next-container') && !document.getElementById('up-next-container').classList.contains('hidden')) loadUpNext();
-                        if (document.getElementById('last-watched-container') && !document.getElementById('last-watched-container').classList.contains('hidden')) loadLastWatched();
-                        if (location.hash.startsWith('#history') && document.getElementById('history-list-container')) renderHistory(window.historyPage || 1);
                     }
                 } catch(e) { console.warn("Could not load local ratings", e); }
             }
@@ -3517,6 +3579,7 @@ async function renderDashboard() {
                 // 2. Log to Firebase (Local DB)
                 if (currentUser) {
                     await setDoc(doc(db, `users/${currentUser.uid}/ratings`, String(id)), { rating: parseInt(rating), ratedAt: new Date().toISOString() }, { merge: true });
+                    window.touchRatingsSyncMeta(currentUser.uid);
                     if (!skipLog) {
                         await window.logWatchToFirebase({ ids: { trakt: id, tmdb: id } }, type, 100, new Date().toISOString(), parseInt(rating));
                     }
@@ -3587,17 +3650,14 @@ async function loadUpNext() {
 
                         if (window.VIDTRACKR_DEBUG) console.time('UpNextFetchEngine');
                         const chunk = (arr, size) => Array.from({ length: Math.ceil(arr.length / size) }, (v, i) => arr.slice(i * size, i * size + size));
-                        // Process in smaller batches on mobile so we don't clog the network/main thread
-                        const batchSize = window.innerWidth < 768 ? 5 : 10;
+                        // Process in batches without artificial mobile sleep delays
+                        const batchSize = window.innerWidth < 768 ? 8 : 10;
                         const batches = chunk(activeShows, batchSize);
                         
                         const nextEpisodes = [];
                         for (const batch of batches) {
                             if (!document.getElementById('up-next-container')) {
                                 throw new Error("Navigation Abort");
-                            }
-                            if (nextEpisodes.length > 0 && window.innerWidth < 768) {
-                                await new Promise(r => setTimeout(r, 50));
                             }
 
                             const batchResults = await Promise.all(batch.map(async (entry) => {
@@ -4406,49 +4466,31 @@ let listsIn = [];
                     // CHECK BOTH: Merge local memory cache (historical) AND fresh Firestore entries (new logs)
                     const unifiedHistoryMap = new Map();
 
-                    // 1. Ingest local in-memory & cached historical records
-                    let memorySource = window.globalHistoryCache || [];
-                    try {
-                        const cachedFull = localStorage.getItem(`vidtrackr_full_history_${currentUser.uid}`);
-                        if (cachedFull) {
-                            const parsedFull = JSON.parse(cachedFull);
-                            if (parsedFull.length > memorySource.length) memorySource = parsedFull;
-                        }
-                    } catch (e) {
-                        if (window.VIDTRACKR_DEBUG) console.warn("[Debug] Could not parse cached full history", e);
-                    }
+                    // 1. Ingest local in-memory historical records (0ms RAM lookup, no blocking JSON.parse)
+                    const memorySource = (Array.isArray(window.fullHistoryMemoryCache) && window.fullHistoryMemoryCache.length > 0)
+                        ? window.fullHistoryMemoryCache
+                        : (window.globalHistoryCache || []);
 
                     memorySource.forEach(d => {
                         const docKey = d._docId || d.id || `${d.itemId}_${d.watchedAt || d.loggedAt}`;
                         if (docKey) unifiedHistoryMap.set(docKey, d);
                     });
 
-                    // 2. Query Firestore directly for this specific item/show so older watches (>200 plays ago)
-                    // still load reliably on devices without a full local history cache
+                    // 2. Query Firestore directly by itemId for older watches (>200 plays ago) without blocking slow mobile connections
                     try {
                         const historyCol = collection(db, `users/${currentUser.uid}/history`);
-                        const targetedQueries = [];
                         if (idsToCheck.length > 0) {
-                            targetedQueries.push(getDocs(query(historyCol, where('itemId', 'in', idsToCheck))));
+                            const itemQueryPromise = getDocs(query(historyCol, where('itemId', 'in', idsToCheck))).catch(() => null);
+                            const snap = unifiedHistoryMap.size > 0
+                                ? await Promise.race([itemQueryPromise, new Promise(r => setTimeout(() => r(null), 1200))])
+                                : await itemQueryPromise;
+                            if (snap) {
+                                snap.forEach(docSnap => {
+                                    const data = docSnap.data();
+                                    unifiedHistoryMap.set(docSnap.id, { ...data, _docId: docSnap.id });
+                                });
+                            }
                         }
-                        if (type === 'episode' && currentShowTmdbId) {
-                            const showTmdbVals = /^\d+$/.test(currentShowTmdbId)
-                                ? [currentShowTmdbId, Number(currentShowTmdbId)]
-                                : [currentShowTmdbId];
-                            targetedQueries.push(getDocs(query(historyCol, where('media.show.ids.tmdb', 'in', showTmdbVals))));
-                        }
-                        if (!window._initialHistorySynced || unifiedHistoryMap.size === 0) {
-                            targetedQueries.push(getDocs(query(historyCol, orderBy("watchedAt", "desc"), limit(200))));
-                        }
-
-                        const snaps = await Promise.all(targetedQueries.map(p => p.catch(() => null)));
-                        snaps.forEach(snap => {
-                            if (!snap) return;
-                            snap.forEach(docSnap => {
-                                const data = docSnap.data();
-                                unifiedHistoryMap.set(docSnap.id, { ...data, _docId: docSnap.id });
-                            });
-                        });
                     } catch (e) {
                         console.error("[Debug] Error querying Firestore in localHistoryFetch:", e);
                     }
@@ -4518,11 +4560,22 @@ let listsIn = [];
                             window.prefetchAdjacentEpisodes(resolvedShowId, epSeason, epNum, 0);
                         }
                         
-                        // Fetch TMDB show & episode first so localHistoryFetch has resolved showInfo, item, season & episode IDs
-                        const [fetchedShow, fetchedEp] = await Promise.all([
-                            fetchTMDB(`/tv/${resolvedShowId}?append_to_response=external_ids,credits,watch/providers`),
-                            fetchTMDB(tmdbEndpoint)
+                        // Start local user doc & history fetches in parallel with TMDB so mobile doesn't hit a sequential waterfall
+                        const preDocKey = `${type}_${resolvedShowId}-${epSeason}-${epNum}`;
+                        const preDocsPromise = currentUser ? Promise.all([
+                            getDoc(doc(db, `users/${currentUser.uid}/notes`, preDocKey)).catch(() => null),
+                            getDoc(doc(db, `users/${currentUser.uid}/watchlist`, preDocKey)).catch(() => null),
+                            getDoc(doc(db, `users/${currentUser.uid}/collections`, preDocKey)).catch(() => null),
+                            getDoc(doc(db, `users/${currentUser.uid}/comments`, preDocKey)).catch(() => null)
+                        ]) : Promise.resolve([null, null, null, null]);
+
+                        // Fetch TMDB show, episode & local docs in parallel
+                        const [fetchedShow, fetchedEp, preDocs] = await Promise.all([
+                            fetchTMDB(`/tv/${resolvedShowId}?append_to_response=external_ids,credits,watch/providers`, { priority: 'high' }),
+                            fetchTMDB(tmdbEndpoint, { priority: 'high' }),
+                            preDocsPromise
                         ]);
+                        [notes, localWlSnap, localColSnap, localCommentSnap] = preDocs;
                         showInfo = fetchedShow;
                         item = fetchedEp;
                         showPeople = { cast: showInfo.credits?.cast || [] };
@@ -4542,7 +4595,21 @@ let listsIn = [];
                     }
                     
                     try {
-                        if (!item) item = await fetchTMDB(tmdbEndpoint);
+                        if (!item) {
+                            const preDocKey = `${type}_${id}`;
+                            const preDocsPromise = currentUser ? Promise.all([
+                                getDoc(doc(db, `users/${currentUser.uid}/notes`, preDocKey)).catch(() => null),
+                                getDoc(doc(db, `users/${currentUser.uid}/watchlist`, preDocKey)).catch(() => null),
+                                getDoc(doc(db, `users/${currentUser.uid}/collections`, preDocKey)).catch(() => null),
+                                getDoc(doc(db, `users/${currentUser.uid}/comments`, preDocKey)).catch(() => null)
+                            ]) : Promise.resolve([null, null, null, null]);
+                            const [fetchedItem, preDocs] = await Promise.all([
+                                fetchTMDB(tmdbEndpoint, { priority: 'high' }),
+                                preDocsPromise
+                            ]);
+                            item = fetchedItem;
+                            [notes, localWlSnap, localColSnap, localCommentSnap] = preDocs;
+                        }
                     } catch (e) {
                         // If TMDB 404s on a movie/show, translate Trakt ID to TMDB ID
                         if (type !== 'episode') {
@@ -4551,7 +4618,7 @@ let listsIn = [];
                                 if (searchData && searchData[0]) {
                                     tmdbId = searchData[0][type].ids.tmdb;
                                     tmdbEndpoint = `/${tmdbType}/${tmdbId}?append_to_response=credits,videos,recommendations,external_ids`;
-                                    item = await fetchTMDB(tmdbEndpoint);
+                                    item = await fetchTMDB(tmdbEndpoint, { priority: 'high' });
                                 } else { throw e; }
                             } catch (searchErr) { throw e; } // Throw original TMDB error if fallback fails
                         } else { throw e; }
@@ -4719,16 +4786,17 @@ let listsIn = [];
                 }
                 } // FIX: Added missing closing bracket for the outer Trakt API 'else' block
 
-                // --- FAST UNIVERSAL LOCAL DOC RESOLUTION (Eliminates 40+ sequential Firestore Listen/channel loops) ---
+                // --- FAST UNIVERSAL LOCAL DOC RESOLUTION (Skip if already pre-fetched in parallel) ---
                 if (currentUser && canonicalId) {
                     const primaryDocKey = `${type}_${canonicalId}`;
-                    // Check only the primary canonical document ID in parallel (4 fast parallel reads instead of 40+ sequential reads)
-                    [notes, localWlSnap, localColSnap, localCommentSnap] = await Promise.all([
-                        getDoc(doc(db, `users/${currentUser.uid}/notes`, primaryDocKey)).catch(() => null),
-                        getDoc(doc(db, `users/${currentUser.uid}/watchlist`, primaryDocKey)).catch(() => null),
-                        getDoc(doc(db, `users/${currentUser.uid}/collections`, primaryDocKey)).catch(() => null),
-                        getDoc(doc(db, `users/${currentUser.uid}/comments`, primaryDocKey)).catch(() => null)
-                    ]);
+                    if (!notes && !localWlSnap && !localColSnap && !localCommentSnap) {
+                        [notes, localWlSnap, localColSnap, localCommentSnap] = await Promise.all([
+                            getDoc(doc(db, `users/${currentUser.uid}/notes`, primaryDocKey)).catch(() => null),
+                            getDoc(doc(db, `users/${currentUser.uid}/watchlist`, primaryDocKey)).catch(() => null),
+                            getDoc(doc(db, `users/${currentUser.uid}/collections`, primaryDocKey)).catch(() => null),
+                            getDoc(doc(db, `users/${currentUser.uid}/comments`, primaryDocKey)).catch(() => null)
+                        ]);
+                    }
 
                     if (notes && notes.exists()) noteKey = notes.id;
                 }
@@ -5797,55 +5865,51 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                             mount.innerHTML = `<div class="flex items-center gap-3 mb-6"><div class="animate-spin rounded-full h-6 w-6 border-2 border-yellow-500 border-t-transparent"></div> <span class="text-gray-400">Loading Season ${seasonNum}...</span></div>`;
                             
                             let episodes = [];
-                            
-                            // FETCH HISTORY FOR THIS SEASON NATIVELY FROM FIRESTORE CACHE
                             let seasonHistory = [];
-                            if (currentUser) {
+                            const tmdbShowId = item.ids?.tmdb || id;
+
+                            // Run TMDB season fetch & local history lookup in parallel
+                            const seasonHistoryPromise = (async () => {
+                                if (!currentUser) return [];
                                 try {
-                                    const histCacheKey = `vidtrackr_full_history_${currentUser.uid}`;
-                                    // McMaster Fix: 0ms RAM lookup instead of blocking JSON.parse
-                                    let fullHist = window.fullHistoryMemoryCache || []; 
-                                    if (!fullHist.length) {
-                                        const q = query(collection(db, `users/${currentUser.uid}/history`), orderBy("watchedAt", "desc"), limit(1500));
-                                        const snap = await getDocs(q);
-                                        snap.forEach(doc => fullHist.push(doc.data()));
-                                        window.persistSlimHistoryCache(currentUser.uid, fullHist);
-                                        localStorage.setItem(`${histCacheKey}_time`, Date.now().toString());
-                                    }
-                                    const tmdbShowId = item.ids?.tmdb || id;
-                                    const showTmdbVals = /^\d+$/.test(String(tmdbShowId))
-                                        ? [String(tmdbShowId), Number(tmdbShowId)]
-                                        : [String(tmdbShowId)];
-                                    const showSnap = await getDocs(query(
-                                        collection(db, `users/${currentUser.uid}/history`),
-                                        where('media.show.ids.tmdb', 'in', showTmdbVals)
-                                    )).catch(() => null);
+                                    const fullHist = (Array.isArray(window.fullHistoryMemoryCache) && window.fullHistoryMemoryCache.length > 0)
+                                        ? window.fullHistoryMemoryCache
+                                        : (window.globalHistoryCache || []);
                                     const mergedShowHist = new Map();
                                     fullHist.forEach((h, idx) => {
                                         const k = h._docId || `${h.itemId || idx}_${h.watchedAt || h.loggedAt || ''}`;
                                         mergedShowHist.set(k, h);
                                     });
-                                    if (showSnap) {
-                                        showSnap.forEach(d => mergedShowHist.set(d.id, { ...d.data(), _docId: d.id }));
+                                    // Only query Firestore if RAM history doesn't have entries for this show yet
+                                    const hasInRam = fullHist.some(h => String(h.media?.show?.ids?.tmdb || '') === String(tmdbShowId));
+                                    if (!hasInRam) {
+                                        const showTmdbVals = /^\d+$/.test(String(tmdbShowId))
+                                            ? [String(tmdbShowId), Number(tmdbShowId)]
+                                            : [String(tmdbShowId)];
+                                        const showSnap = await Promise.race([
+                                            getDocs(query(collection(db, `users/${currentUser.uid}/history`), where('media.show.ids.tmdb', 'in', showTmdbVals))).catch(() => null),
+                                            new Promise(r => setTimeout(() => r(null), 1500))
+                                        ]);
+                                        if (showSnap) {
+                                            showSnap.forEach(d => mergedShowHist.set(d.id, { ...d.data(), _docId: d.id }));
+                                        }
                                     }
-                                    seasonHistory = Array.from(mergedShowHist.values()).filter(h => {
+                                    return Array.from(mergedShowHist.values()).filter(h => {
                                         if (h.type !== 'episode' || !h.media) return false;
                                         const hShowTmdb = String(h.media.show?.ids?.tmdb || h.media.ids?.show_tmdb || '');
                                         const hSeason = h.media.season !== undefined ? h.media.season : h.media.season_number;
                                         return hShowTmdb === String(tmdbShowId) && String(hSeason) === String(seasonNum);
                                     });
-                                } catch(e) {}
-                            }
+                                } catch(e) { return []; }
+                            })();
 
                             if (primaryDataSource === 'tmdb') {
-                                const tmdbShowId = item.ids.tmdb || id;
-                                const seasonData = await fetchTMDB(`/tv/${tmdbShowId}/season/${seasonNum}`);
-                                
-                                // Chronological Specials Injection
-                                let specialsData = { episodes: [] };
-                                if (showSpecials && seasonNum > 0) {
-                                    try { specialsData = await fetchTMDB(`/tv/${tmdbShowId}/season/0`); } catch(e) {}
-                                }
+                                let seasonData, specialsData;
+                                [seasonData, specialsData, seasonHistory] = await Promise.all([
+                                    fetchTMDB(`/tv/${tmdbShowId}/season/${seasonNum}`, { priority: 'high' }),
+                                    (showSpecials && seasonNum > 0) ? fetchTMDB(`/tv/${tmdbShowId}/season/0`, { priority: 'high' }).catch(() => ({ episodes: [] })) : Promise.resolve({ episodes: [] }),
+                                    seasonHistoryPromise
+                                ]);
 
                                 // Fix: Generate composite Trakt ID to prevent episode TMDB IDs from colliding with movie ratings
                                 episodes = (seasonData?.episodes || []).map(ep => ({
@@ -5889,7 +5953,10 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                 }
                             } else {
                                 const targetTraktId = item.ids?.slug || item.ids?.trakt || showId;
-                                episodes = await fetchDirect(`/shows/${targetTraktId}/seasons/${seasonNum}/episodes?extended=full,images,user_data`);
+                                [episodes, seasonHistory] = await Promise.all([
+                                    fetchDirect(`/shows/${targetTraktId}/seasons/${seasonNum}/episodes?extended=full,images,user_data`),
+                                    seasonHistoryPromise
+                                ]);
                             }
                             
                             const renderSeasonEpisodesUI = () => {
@@ -7249,8 +7316,6 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                     headerArea.innerHTML = `
                                         <div class="mb-3">
                                             <label class="text-xs uppercase font-bold text-[var(--primary)] tracking-wider block mb-1">List Name</label>
-                                            <input type="text" id="import-list-name-input" value="${listName}" class="w-full p-3 rounded-xl bg-gray-800 border border-gray-700 text-white font-bold text-lg outline-none focus:border-[var(--primary)] transition">
-                                        </div>
                                     `;
                                 } else {
                                     headerArea.innerHTML = `<h3 class="text-2xl font-bold mb-1 text-white">Import Preview: ${category.toUpperCase()}</h3>`;
@@ -7375,6 +7440,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                                     importedCount++;
                                                 }
                                             }
+                                            if (importedCount > 0 && currentUser) window.touchRatingsSyncMeta(currentUser.uid);
                                             // Wait a tiny bit so it doesn't get overridden by the main success toast immediately
                                             if (!isCancelled && skippedCount > 0) {
                                                 setTimeout(() => showToast(`Skipped ${skippedCount} duplicate history entries.`, 'success'), 3500);
@@ -7401,6 +7467,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                                     importedCount++;
                                                 }
                                             }
+                                            if (importedCount > 0 && currentUser) window.touchRatingsSyncMeta(currentUser.uid);
                                         } else if (category === 'collections') {
                                             // Collection Import
                                             for (let i = 0; i < validItems.length; i++) {
@@ -7418,6 +7485,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                                     importedCount++;
                                                 }
                                             }
+                                            if (importedCount > 0 && currentUser) window.touchRatingsSyncMeta(currentUser.uid);
                                         } else if (category === 'lists') {
                                             // Custom List Import
                                             const finalListName = document.getElementById('import-list-name-input')?.value.trim() || listName || 'Custom List';
@@ -7444,6 +7512,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                                     importedCount++;
                                                 }
                                             }
+                                            if (importedCount > 0 && currentUser) window.touchRatingsSyncMeta(currentUser.uid);
                                         } else if (category === 'hidden') {
                                             // Hidden Shows Import
                                             let hiddenArr = JSON.parse(localStorage.getItem('vidtrackr_hidden_upnext') || '[]');
@@ -7456,6 +7525,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                                     importedCount++;
                                                 }
                                             }
+                                            if (importedCount > 0 && currentUser) window.touchRatingsSyncMeta(currentUser.uid);
                                             if (!isCancelled) {
                                                 localStorage.setItem('vidtrackr_hidden_upnext', JSON.stringify(hiddenArr));
                                                 await setDoc(doc(db, `users/${currentUser.uid}/settings`, 'hidden'), { items: hiddenArr }, { merge: true });
@@ -7477,6 +7547,8 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                                     importedCount++;
                                                 }
                                             }
+                                            if (importedCount > 0 && window.syncPublicFavoritesFromVidTrackr) window.syncPublicFavoritesFromVidTrackr();
+                                            if (importedCount > 0 && currentUser) window.touchRatingsSyncMeta(currentUser.uid);
                                         } else if (category === 'comments') {
                                             // Comments Import
                                             for (let i = 0; i < validItems.length; i++) {
@@ -7496,6 +7568,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                                     importedCount++;
                                                 }
                                             }
+                                            if (importedCount > 0 && currentUser) window.touchRatingsSyncMeta(currentUser.uid);
                                         } else if (category === 'notes') {
                                             // Private Notes Import
                                             for (let i = 0; i < validItems.length; i++) {
@@ -7513,6 +7586,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                                     importedCount++;
                                                 }
                                             }
+                                            if (importedCount > 0 && currentUser) window.touchRatingsSyncMeta(currentUser.uid);
                                         }
 
                                         if (!isCancelled) {
@@ -7650,6 +7724,46 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
             else renderLists('lib-target');
         }
 
+        window.syncPublicFavoritesFromVidTrackr = async () => {
+            if (!currentUser) return;
+            try {
+                const profSnap = await getDoc(doc(db, 'users', currentUser.uid, 'settings', 'profile'));
+                if (!profSnap.exists()) return;
+                const prof = profSnap.data() || {};
+                if (!prof.isPublic || prof.showFavorites === false) return;
+                const favSnap = await getDocs(collection(db, `users/${currentUser.uid}/favorites`));
+                const list = [];
+                favSnap.forEach(d => {
+                    const raw = d.data() || {};
+                    const type = raw.type || raw.media_type || 'movie';
+                    const data = raw[type] || raw;
+                    const showTitle = data.show?.title || data.show?.name || raw.show?.title || raw.show?.name || raw.episode?.show?.title;
+                    let title = data.title || data.name || 'Unknown Title';
+                    if (type === 'episode' && showTitle) title = `${showTitle}: ${title}`;
+                    const entry = {
+                        id: d.id,
+                        type,
+                        title,
+                        favoritedAt: raw.favoritedAt || null,
+                        date: data.release_date || data.first_air_date || data.air_date || data.released || data.year || '',
+                        poster_path: data.poster_path || '',
+                        still_path: data.still_path || '',
+                        backdrop_path: data.backdrop_path || '',
+                        tmdbId: data.ids?.tmdb || data.id || null,
+                        showTmdbId: data.show?.ids?.tmdb || raw.show?.ids?.tmdb || null,
+                        rating: data.rating || data.vote_average || 0
+                    };
+                    if (type === 'episode') {
+                        entry.season = data.season ?? data.season_number ?? null;
+                        entry.number = data.number ?? data.episode_number ?? null;
+                    }
+                    list.push(entry);
+                });
+                list.sort((a, b) => new Date(b.favoritedAt || 0) - new Date(a.favoritedAt || 0));
+                await setDoc(doc(db, 'users', currentUser.uid, 'settings', 'profile'), { publicFavorites: list.slice(0, 500) }, { merge: true });
+            } catch (e) {}
+        };
+
         async function renderFavorites(containerId) {
             const currentHash = location.hash;
             const container = document.getElementById(containerId);
@@ -7678,6 +7792,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
 
                 // Sort by Added Date (Newest first)
                 items.sort((a, b) => new Date(b.favoritedAt || 0) - new Date(a.favoritedAt || 0));
+                if (window.syncPublicFavoritesFromVidTrackr) window.syncPublicFavoritesFromVidTrackr();
 
                 const gridHtml = `
                     <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 md:gap-6 mb-8 animate-fade">
@@ -8940,6 +9055,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                     userRatingDetails.set(String(traktId), { rating: rating, ratedAt: ratedNow });
                     userRatingDetails.set(parseInt(traktId), { rating: rating, ratedAt: ratedNow });
                     if (window.invalidateDetailCache) window.invalidateDetailCache(type, traktId);
+                    if (currentUser) window.touchRatingsSyncMeta(currentUser.uid);
                     if(actionType === 'rate-only') showToast(`Rated ${rating}/10`);
                 }
 
@@ -10001,6 +10117,7 @@ modalContent.addEventListener('touchend', () => {
                     window.globalHistoryCache = window.fullHistoryMemoryCache.slice(0, 200);
                 }
             } catch (e) {}
+            window.loadRatingsCache(user.uid);
 
             // 2. Route and render the UI IMMEDIATELY (0ms boot!)
             handleRoute();
@@ -10012,19 +10129,19 @@ modalContent.addEventListener('touchend', () => {
                 let bgSyncError = false;
                 try {
                     const qHistory = query(collection(db, `users/${currentUser.uid}/history`), orderBy("watchedAt", "desc"), limit(200));
-                    const traktSnap = await getDoc(doc(db, 'users', user.uid, 'services', 'trakt')).catch(() => null);
-
-                    if (traktSnap && traktSnap.exists() && traktSnap.data().accessToken) {
-                        const dbToken = traktSnap.data().accessToken;
-                        if (traktAccessToken !== dbToken) {
-                            traktAccessToken = dbToken;
-                            localStorage.setItem('trakt_token', traktAccessToken);
+                    const traktPromise = getDoc(doc(db, 'users', user.uid, 'services', 'trakt')).then(traktSnap => {
+                        if (traktSnap && traktSnap.exists() && traktSnap.data().accessToken) {
+                            const dbToken = traktSnap.data().accessToken;
+                            if (traktAccessToken !== dbToken) {
+                                traktAccessToken = dbToken;
+                                localStorage.setItem('trakt_token', traktAccessToken);
+                            }
+                        } else if (traktAccessToken) {
+                            setDoc(doc(db, 'users', user.uid, 'services', 'trakt'), {
+                                accessToken: traktAccessToken, updatedAt: new Date()
+                            }, { merge: true }).catch(() => {});
                         }
-                    } else if (traktAccessToken) {
-                        setDoc(doc(db, 'users', user.uid, 'services', 'trakt'), {
-                            accessToken: traktAccessToken, updatedAt: new Date()
-                        }, { merge: true }).catch(() => {});
-                    }
+                    }).catch(() => null);
 
                     // Single real-time listener for history sync (avoids duplicate getDocs read on boot)
                     let lastHistSig = window.globalHistoryCache.map(h => h._docId || h.watchedAt).slice(0, 20).join('|');
@@ -10086,7 +10203,7 @@ modalContent.addEventListener('touchend', () => {
 
                     const prevRatingsCount = userRatings.size;
                     const prevPlaybackSig = getPlaybackSignature();
-                    await Promise.all([firstHistoryPromise, syncUserRatings(), syncPlayback(), syncHiddenItems()]);
+                    await Promise.all([firstHistoryPromise, syncUserRatings(), syncPlayback(), syncHiddenItems(), traktPromise]);
 
                     // Refresh active views if playback or ratings changed from boot
                     if (getPlaybackSignature() !== prevPlaybackSig) {

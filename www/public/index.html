@@ -136,6 +136,11 @@
                 </div>
                 <div id="recipes-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4"></div>
             </div>
+
+            <div id="section-favorites" class="hidden">
+                <h4 class="font-bold text-[var(--text-secondary)] uppercase tracking-wider text-xs mb-3 flex items-center gap-2"><i class="fas fa-heart text-pink-500"></i> Hall of Favourites <span id="favorites-count-badge" class="px-1.5 py-0.5 rounded-full bg-pink-100 dark:bg-pink-900/30 text-pink-700 dark:text-pink-300 text-[10px]"></span></h4>
+                <div id="favorites-grid" class="space-y-6"></div>
+            </div>
             
             <div id="no-collections-msg" class="hidden text-center p-8 text-[var(--text-secondary)] italic">
                 This user hasn't added any items to their collections yet.
@@ -159,6 +164,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getFirestore, doc, getDoc, collection, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { TMDB_API_KEY } from "/vidtrackr/api_keys.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyBL_FesZhiD3JQH8ftmDgTS8HBdVPL1cj8",
@@ -305,7 +311,7 @@
         }
 
         window.publicRecipesCache = {};
-        window.publicItemsCache = { plants: {}, pets: {} };
+        window.publicItemsCache = { plants: {}, pets: {}, favorites: {} };
 
         const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -318,6 +324,28 @@
         window.openPublicItemModal = (kind, id) => {
             const item = window.publicItemsCache[kind]?.[id];
             if (!item) return;
+            if (kind === 'favorites') {
+                document.getElementById('public-item-title').textContent = item.displayTitle || 'Favourite';
+                const rows = [];
+                if (item.imageUrl) {
+                    rows.push(`<img src="${escHtml(item.imageUrl)}" alt="${escHtml(item.displayTitle)}" class="w-full max-h-72 object-contain rounded-xl bg-gray-900 border border-[var(--border-color)]">`);
+                }
+                const meta = [
+                    ['Type', item.typeLabel],
+                    ['Release / Air Date', item.displaySub],
+                    ['TMDB Score', item.score ? `${Number(item.score).toFixed(1)} / 10` : ''],
+                    ['Overview', item.overview]
+                ];
+                meta.filter(([, v]) => v && String(v).trim()).forEach(([k, v]) => {
+                    rows.push(`<div class="flex flex-col sm:flex-row sm:justify-between gap-1 sm:gap-3 py-1.5 border-b border-[var(--border-color)] last:border-0"><span class="font-bold text-[var(--text-secondary)] shrink-0">${escHtml(k)}</span><span class="${k === 'Overview' ? 'text-left text-xs leading-relaxed' : 'sm:text-right'}">${escHtml(v)}</span></div>`);
+                });
+                if (rows.length === 0) rows.push('<p class="text-[var(--text-secondary)] italic">No additional details shared.</p>');
+                document.getElementById('public-item-body').innerHTML = rows.join('');
+                const modal = document.getElementById('public-item-modal');
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                return;
+            }
             document.getElementById('public-item-title').textContent = item.name || 'Details';
             const rows = [];
             if (item.imageUrl) {
@@ -473,6 +501,204 @@
                         window.location.replace(`/recipemanagr/?profile=${encodeURIComponent(uid)}#recipe/${encodeURIComponent(targetRecipe)}`);
                         return;
                     }
+                }
+            }
+
+            if (profileData.showFavorites !== false) {
+                try {
+                    let favItems = [];
+                    if (Array.isArray(profileData.publicFavorites)) {
+                        favItems = profileData.publicFavorites.map(f => ({
+                            ...f,
+                            _docId: f.id || `${f.type || 'movie'}_${f.tmdbId || f.title}`,
+                            [f.type || 'movie']: {
+                                title: f.title,
+                                name: f.title,
+                                release_date: f.date,
+                                poster_path: f.poster_path,
+                                still_path: f.still_path,
+                                backdrop_path: f.backdrop_path,
+                                season: f.season,
+                                number: f.number,
+                                rating: f.rating,
+                                ids: { tmdb: f.tmdbId },
+                                show: f.showTmdbId ? { ids: { tmdb: f.showTmdbId } } : undefined
+                            }
+                        }));
+                    } else {
+                        const favSnap = await getDocs(collection(db, 'users', uid, 'favorites'));
+                        favSnap.forEach(docSnap => {
+                            const d = docSnap.data();
+                            d._docId = docSnap.id;
+                            favItems.push(d);
+                        });
+                    }
+                    if (favItems.length > 0) {
+                        hasData = true;
+                        document.getElementById('section-favorites').classList.remove('hidden');
+                        const fBadge = document.getElementById('favorites-count-badge');
+                        if (fBadge) fBadge.textContent = favItems.length;
+                        addJumpPill('section-favorites', 'fas fa-heart text-pink-500', 'Hall of Favourites', favItems.length);
+
+                        favItems.sort((a, b) => new Date(b.favoritedAt || 0) - new Date(a.favoritedAt || 0));
+
+                        const formatFavDate = (rawVal, fallbackYear) => {
+                            const val = rawVal ?? fallbackYear ?? '';
+                            if (val === '' || val === null || val === undefined) return '';
+                            const str = String(val).trim();
+                            if (/^\d{4}$/.test(str)) return str;
+                            if (typeof val === 'number') return '';
+                            const d = new Date(str);
+                            if (isNaN(d.getTime()) || d.getFullYear() <= 1970 && !str.startsWith('1970')) return '';
+                            return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+                        };
+
+                        const grid = document.getElementById('favorites-grid');
+                        const toHydrate = [];
+
+                        const renderFavCard = (item) => {
+                            const type = item.type || item.media_type || 'movie';
+                            const data = item[type] || item;
+                            const showTitle = data.show?.title || data.show?.name || item.show?.title || item.show?.name || item.episode?.show?.title;
+                            let displayTitle = data.title || data.name || 'Unknown Title';
+                            if (type === 'episode' && showTitle) displayTitle = `${showTitle}: ${displayTitle}`;
+
+                            const dateString = data.release_date || data.first_air_date || data.air_date || data.released;
+                            const displayDate = formatFavDate(dateString, data.year);
+                            let displaySub = displayDate;
+                            if (type === 'episode') {
+                                const sNum = data.season !== undefined ? data.season : (data.season_number !== undefined ? data.season_number : '?');
+                                const eNum = data.number !== undefined ? data.number : (data.episode_number !== undefined ? data.episode_number : '?');
+                                displaySub = `S${sNum}E${eNum}${displayDate ? ` • ${displayDate}` : ''}`;
+                            }
+
+                            const imgPath = type === 'episode'
+                                ? (data.still_path || data.poster_path || data.backdrop_path)
+                                : (data.poster_path || data.backdrop_path);
+                            const imageUrl = imgPath ? `https://image.tmdb.org/t/p/w342${imgPath}` : '';
+                            const typeLabel = type === 'show' ? 'TV Show' : (type === 'episode' ? 'Episode' : 'Movie');
+                            const score = data.rating || data.vote_average || 0;
+                            const safeDocId = item._docId.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+                            window.publicItemsCache.favorites[item._docId] = {
+                                displayTitle,
+                                displaySub,
+                                typeLabel,
+                                score,
+                                overview: data.overview || '',
+                                imageUrl
+                            };
+
+                            if ((!imageUrl || !displayDate) && TMDB_API_KEY) {
+                                toHydrate.push({ docId: item._docId, safeDocId, type, data, item, needsDate: !displayDate });
+                            }
+
+                            return `
+                                <div onclick="openPublicItemModal('favorites', '${escHtml(item._docId)}')" class="dashboard-card overflow-hidden flex flex-col cursor-pointer hover:shadow-lg transition-all hover:-translate-y-1">
+                                    <div class="aspect-[2/3] relative bg-gray-900 overflow-hidden">
+                                        ${imageUrl
+                                            ? `<img id="pub-fav-img-${safeDocId}" src="${escHtml(imageUrl)}" alt="${escHtml(displayTitle)}" class="w-full h-full object-cover" loading="lazy">`
+                                            : `<div id="pub-fav-placeholder-${safeDocId}" class="w-full h-full flex items-center justify-center bg-gradient-to-br from-pink-950/60 to-gray-900 text-pink-400/70"><i class="fas fa-film text-3xl"></i></div><img id="pub-fav-img-${safeDocId}" alt="${escHtml(displayTitle)}" class="w-full h-full object-cover hidden" loading="lazy">`
+                                        }
+                                        <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent"></div>
+                                        <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/70 text-pink-300 text-[10px] font-bold uppercase tracking-wider border border-white/10">${typeLabel}</span>
+                                        ${score > 0 ? `<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-black/70 text-amber-400 text-[10px] font-bold border border-white/10"><i class="fas fa-star mr-0.5"></i>${Number(score).toFixed(1)}</span>` : ''}
+                                        <div class="absolute bottom-0 left-0 right-0 p-2.5">
+                                            <p class="font-bold text-xs text-white line-clamp-2 leading-snug" title="${escHtml(displayTitle)}">${escHtml(displayTitle)}</p>
+                                            <p id="pub-fav-sub-${safeDocId}" class="text-[10px] text-gray-300 mt-0.5 truncate ${displaySub ? '' : 'hidden'}">${escHtml(displaySub)}</p>
+                                        </div>
+                                    </div>
+                                </div>`;
+                        };
+
+                        const groups = [
+                            { key: 'movie', label: 'Movies', icon: 'fas fa-film text-pink-500', items: favItems.filter(i => (i.type || i.media_type || 'movie') === 'movie') },
+                            { key: 'show', label: 'TV Shows', icon: 'fas fa-tv text-pink-500', items: favItems.filter(i => (i.type || i.media_type) === 'show') },
+                            { key: 'episode', label: 'Episodes', icon: 'fas fa-clapperboard text-pink-500', items: favItems.filter(i => (i.type || i.media_type) === 'episode') }
+                        ].filter(g => g.items.length > 0);
+
+                        grid.innerHTML = groups.map(g => `
+                            <div>
+                                <h5 class="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-2.5 flex items-center gap-2">
+                                    <i class="${g.icon}"></i> ${g.label}
+                                    <span class="px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[10px] font-semibold">${g.items.length}</span>
+                                </h5>
+                                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                                    ${g.items.map(renderFavCard).join('')}
+                                </div>
+                            </div>
+                        `).join('');
+
+                        // Lazily hydrate missing posters/stills and release dates from TMDB in small batches
+                        if (toHydrate.length > 0) {
+                            (async () => {
+                                for (let i = 0; i < toHydrate.length; i += 6) {
+                                    await Promise.all(toHydrate.slice(i, i + 6).map(async ({ docId, safeDocId, type, data, item, needsDate }) => {
+                                        try {
+                                            const cacheKey = `pub_fav_tmdb_v2_${docId}`;
+                                            let meta = null;
+                                            const cachedRaw = sessionStorage.getItem(cacheKey);
+                                            if (cachedRaw) {
+                                                meta = JSON.parse(cachedRaw);
+                                            } else {
+                                                let endpoint = '';
+                                                if (type === 'episode') {
+                                                    const showTmdb = data.show?.ids?.tmdb || item.show?.ids?.tmdb;
+                                                    const sNum = data.season ?? data.season_number;
+                                                    const eNum = data.number ?? data.episode_number;
+                                                    if (showTmdb && sNum !== undefined && eNum !== undefined) {
+                                                        endpoint = `/tv/${showTmdb}/season/${sNum}/episode/${eNum}`;
+                                                    }
+                                                } else {
+                                                    const tmdbId = data.ids?.tmdb || data.id;
+                                                    if (tmdbId) endpoint = `/${type === 'show' ? 'tv' : 'movie'}/${tmdbId}`;
+                                                }
+                                                if (!endpoint) return;
+                                                const res = await fetch(`https://api.themoviedb.org/3${endpoint}?api_key=${TMDB_API_KEY}`);
+                                                if (!res.ok) return;
+                                                const json = await res.json();
+                                                meta = {
+                                                    path: json.still_path || json.poster_path || json.backdrop_path || '',
+                                                    date: json.release_date || json.first_air_date || json.air_date || ''
+                                                };
+                                                try { sessionStorage.setItem(cacheKey, JSON.stringify(meta)); } catch {}
+                                            }
+                                            if (meta?.path) {
+                                                const url = `https://image.tmdb.org/t/p/w342${meta.path}`;
+                                                const imgEl = document.getElementById(`pub-fav-img-${safeDocId}`);
+                                                const phEl = document.getElementById(`pub-fav-placeholder-${safeDocId}`);
+                                                if (imgEl) {
+                                                    imgEl.src = url;
+                                                    imgEl.classList.remove('hidden');
+                                                }
+                                                if (phEl) phEl.classList.add('hidden');
+                                                if (window.publicItemsCache.favorites[docId]) {
+                                                    window.publicItemsCache.favorites[docId].imageUrl = url;
+                                                }
+                                            }
+                                            if (needsDate && meta?.date) {
+                                                const formatted = formatFavDate(meta.date);
+                                                if (formatted) {
+                                                    const subEl = document.getElementById(`pub-fav-sub-${safeDocId}`);
+                                                    const prevSub = window.publicItemsCache.favorites[docId]?.displaySub || '';
+                                                    const nextSub = type === 'episode' && prevSub ? `${prevSub} • ${formatted}` : formatted;
+                                                    if (subEl) {
+                                                        subEl.textContent = nextSub;
+                                                        subEl.classList.remove('hidden');
+                                                    }
+                                                    if (window.publicItemsCache.favorites[docId]) {
+                                                        window.publicItemsCache.favorites[docId].displaySub = nextSub;
+                                                    }
+                                                }
+                                            }
+                                        } catch {}
+                                    }));
+                                }
+                            })();
+                        }
+                    }
+                } catch (favErr) {
+                    console.warn("Could not load public Hall of Favourites:", favErr);
                 }
             }
 

@@ -430,6 +430,14 @@
                             <div class="w-9 h-5 bg-gray-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-gray-600 peer-checked:bg-orange-500"></div>
                         </label>
                     </div>
+
+                    <div class="flex items-center justify-between">
+                        <p class="text-sm font-medium"><i class="fas fa-heart text-pink-500 w-5"></i> Hall of Favourites <span class="text-[10px] text-gray-400 font-normal">(VidTrackr)</span></p>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="toggle-show-favorites" class="sr-only peer" checked>
+                            <div class="w-9 h-5 bg-gray-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-gray-600 peer-checked:bg-pink-500"></div>
+                        </label>
+                    </div>
                 </div>
             </div>
             </div>
@@ -1115,6 +1123,12 @@ const locationDuration = document.getElementById('location-duration');
                     document.getElementById('toggle-show-plants').checked = data.showPlants !== false;
                     document.getElementById('toggle-show-pets').checked = data.showPets !== false;
                     document.getElementById('toggle-show-recipes').checked = data.showRecipes !== false;
+                    document.getElementById('toggle-show-favorites').checked = data.showFavorites !== false;
+
+                    // Backfill publicFavorites snapshot if public + enabled and not yet synced
+                    if (data.isPublic && data.showFavorites !== false && !Array.isArray(data.publicFavorites)) {
+                        syncPublicFavoritesSnapshot(user.uid, true).catch(() => {});
+                    }
 
                     // Style granular container based on main toggle
                     const granularContainer = document.getElementById('granular-visibility-settings');
@@ -1500,6 +1514,47 @@ if (hueDoc.exists() && hueDoc.data().accessToken) {
         const togglePlants = document.getElementById('toggle-show-plants');
         const togglePets = document.getElementById('toggle-show-pets');
         const toggleRecipes = document.getElementById('toggle-show-recipes');
+        const toggleFavorites = document.getElementById('toggle-show-favorites');
+
+        async function syncPublicFavoritesSnapshot(uid, enabled) {
+            if (!uid) return [];
+            if (!enabled) {
+                await setDoc(doc(db, 'users', uid, 'settings', 'profile'), { publicFavorites: [] }, { merge: true });
+                return [];
+            }
+            const favSnap = await getDocs(collection(db, 'users', uid, 'favorites'));
+            const list = [];
+            favSnap.forEach(d => {
+                const raw = d.data() || {};
+                const type = raw.type || raw.media_type || 'movie';
+                const data = raw[type] || raw;
+                const showTitle = data.show?.title || data.show?.name || raw.show?.title || raw.show?.name || raw.episode?.show?.title;
+                let title = data.title || data.name || 'Unknown Title';
+                if (type === 'episode' && showTitle) title = `${showTitle}: ${title}`;
+                const entry = {
+                    id: d.id,
+                    type,
+                    title,
+                    favoritedAt: raw.favoritedAt || null,
+                    date: data.release_date || data.first_air_date || data.air_date || data.released || data.year || '',
+                    poster_path: data.poster_path || '',
+                    still_path: data.still_path || '',
+                    backdrop_path: data.backdrop_path || '',
+                    tmdbId: data.ids?.tmdb || data.id || null,
+                    showTmdbId: data.show?.ids?.tmdb || raw.show?.ids?.tmdb || null,
+                    rating: data.rating || data.vote_average || 0
+                };
+                if (type === 'episode') {
+                    entry.season = data.season ?? data.season_number ?? null;
+                    entry.number = data.number ?? data.episode_number ?? null;
+                }
+                list.push(entry);
+            });
+            list.sort((a, b) => new Date(b.favoritedAt || 0) - new Date(a.favoritedAt || 0));
+            const capped = list.slice(0, 500);
+            await setDoc(doc(db, 'users', uid, 'settings', 'profile'), { publicFavorites: capped }, { merge: true });
+            return capped;
+        }
 
         async function updateVisibilitySettings() {
             if (!auth.currentUser) return;
@@ -1514,8 +1569,10 @@ if (hueDoc.exists() && hueDoc.data().accessToken) {
                     isPublic: isPublic,
                     showPlants: togglePlants.checked,
                     showPets: togglePets.checked,
-                    showRecipes: toggleRecipes.checked
+                    showRecipes: toggleRecipes.checked,
+                    showFavorites: toggleFavorites.checked
                 }, { merge: true });
+                await syncPublicFavoritesSnapshot(auth.currentUser.uid, isPublic && toggleFavorites.checked);
                 showMessage("Visibility settings updated!");
             } catch (error) {
                 showMessage("Error updating visibility: " + error.message, 'error');
@@ -1526,6 +1583,7 @@ if (hueDoc.exists() && hueDoc.data().accessToken) {
         togglePlants.addEventListener('change', updateVisibilitySettings);
         togglePets.addEventListener('change', updateVisibilitySettings);
         toggleRecipes.addEventListener('change', updateVisibilitySettings);
+        toggleFavorites.addEventListener('change', updateVisibilitySettings);
         
         // SAVE APPEARANCE (Font)
         const appFontSelect = document.getElementById('app-font-select');
