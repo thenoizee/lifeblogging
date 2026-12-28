@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.43.0-alpha",
+    date: "2026-12-28",
+    changes: [
+        "In Loggr (Desktop Session Log Height Alignment & Repo Cleanup): Updated #pane-session and its scroll container in www/log/index.html to use lg:shrink lg:flex-1 lg:min-h-0 and lg:overflow-y-auto (removing the fixed lg:max-h-[45vh] cap) so on desktop 2-column layouts (>= 1024px) the Data Added This Session panel expands to fill the available vertical space; updated adaptLoggrDesktopViewport() to size #loggr-right-col to quickPane.offsetHeight when Quick Log is open (aligning the bottom of Data Added This Session flush with the bottom of Quick Log, or falling back to availableH when Quick Log is closed) while clearing those inline height styles on mobile (< 1024px); and rebuilt www/output.css.",
+        "In Repository Cleanup: Audited the workspace and removed the leftover agent scratch directory (brain/b73da2a4-ca35-4721-bd17-82c217e6126b/scratch/). Bumped www/version.js to v18.43.0-alpha."
+    ]
+},
+    {
     version: "v18.42.0-alpha",
     date: "2026-12-28",
     changes: [
