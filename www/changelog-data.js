@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.41.0-alpha",
+    date: "2026-12-28",
+    changes: [
+        "In VidTrackr (Episode Cast Fix, Unified Episode Cards, Show Cast Episode Counts, Clickable Creators/Writers & Expanded TMDB Metadata): Fixed individual episode pages in www/vidtrackr/index.html showing actors from other seasons and mislabeling everyone as Series Regular by fetching show credits instead of aggregate_credits for episodes, processing episode people.cast before people.guest_stars, and only falling back to show-level billed regulars when an episode has no credits; fixed TV show cast character names showing as 'Unknown' by reading person.roles[0].character from aggregate_credits and added total_episode_count ('X eps') to TV show cast cards; updated the cast heading to show 'Top Cast & Guests' on episodes and 'Top Cast' on movies/shows while removing the redundant seenCast deduplication pass; added clickable #detail/person/<id> links for Creator/Creators (item.created_by), Director/Directors (supporting aggregate_credits jobs[]), and Writer/Writers (Writer/Screenplay/Story/Teleplay); surfaced additional zero-extra-request TMDB metadata including content_ratings / release_dates certifications (fixing 'NR' badges), TV networks (item.networks[0].name), TMDB community score badges (item.vote_average), TV show season/episode totals (Run pill) and Airing Next banners (item.next_episode_to_air), movie Budget and Box Office pills (item.budget / item.revenue), and topic #keyword pills; unified episode rendering across Dashboard (Continue Watching & Recently Watched 3-column grid cards), Show Season View, and Watch History via window.renderEpisodeCard(), updated enrichTMDBImages() to cache and hydrate episode overview, air_date, and vote_average into Watch History cards alongside inline time/runtime, a bottom-left Logged pill, and always-visible action buttons, triggered Dashboard and History re-renders after syncUserRatings() finishes loading Firestore ratings, and fixed duplicated show prefixes in Watch History's In Progress / Paused cards. Rebuilt www/output.css and bumped www/version.js to v18.41.0-alpha."
+    ]
+},
+    {
     version: "v18.40.1-alpha",
     date: "2026-12-27",
     changes: [

@@ -1090,12 +1090,13 @@ if (headerRight) {
                 let data = item.media || ((type && item[type]) ? item[type] : item);
                 if (!data) continue;
 
-                // Needs hydration if missing images, missing runtime, OR missing parent show title for episodes
+                // Needs hydration if missing images, missing runtime, missing parent show title, or missing episode overview/air_date
                 const needsImages = !(data.poster_path || data.backdrop_path || data.still_path);
                 const needsRuntime = data.runtime === undefined;
                 let needsShowTitle = type === 'episode' && !(data.show?.title || data.show?.name || item.show?.title || item.show?.name);
+                const needsEpMeta = type === 'episode' && (data.overview === undefined || !data.air_date);
 
-                if (!needsImages && !needsRuntime && !needsShowTitle) {
+                if (!needsImages && !needsRuntime && !needsShowTitle && !needsEpMeta) {
                     if (onProgress) onProgress(item.id || data.ids?.trakt, data, item);
                     continue;
                 }
@@ -1115,12 +1116,16 @@ if (headerRight) {
                         if (needsRuntime && parsed.runtime === undefined) cacheValid = false;
 
                         if (needsShowTitle && !parsed.showTitle) cacheValid = false;
+                        if (needsEpMeta && (parsed.overview === undefined || !parsed.air_date)) cacheValid = false;
 
                         if (cacheValid) {
                             if (parsed.poster_path) data.poster_path = parsed.poster_path;
                             if (parsed.backdrop_path) data.backdrop_path = parsed.backdrop_path;
                             if (parsed.still_path) data.still_path = parsed.still_path;
                             if (parsed.runtime !== undefined) data.runtime = parsed.runtime;
+                            if (parsed.overview !== undefined) data.overview = parsed.overview;
+                            if (parsed.air_date) data.air_date = parsed.air_date;
+                            if (parsed.vote_average !== undefined) data.vote_average = parsed.vote_average;
                             if (parsed.showTitle) {
                                 if (!data.show) data.show = {};
                                 data.show.title = parsed.showTitle;
@@ -1188,8 +1193,14 @@ if (headerRight) {
                                 const res = await fetchTMDB(`/tv/${showTmdbId}/season/${sNum}/episode/${epNum}`);
                                 data.still_path = res.still_path;
                                 data.runtime = res.runtime || 0;
+                                data.overview = res.overview || '';
+                                data.air_date = res.air_date || '';
+                                data.vote_average = res.vote_average || 0;
                                 cacheData.still_path = res.still_path; // FIX: Dot notation prevents overwriting showTitle!
                                 cacheData.runtime = data.runtime;
+                                cacheData.overview = data.overview;
+                                cacheData.air_date = data.air_date;
+                                cacheData.vote_average = data.vote_average;
                                 
                                 if (needsShowTitle) {
                                     try {
@@ -2113,7 +2124,7 @@ if (headerRight) {
             console.debug(`[Prefetch] Starting silent background prefetch for Show ${showId} around S${s}E${e}...`);
 
             if (isTMDB) {
-                fetchTMDB(`/tv/${showId}?append_to_response=external_ids,aggregate_credits,watch/providers`).catch(() => null);
+                fetchTMDB(`/tv/${showId}?append_to_response=external_ids,credits,watch/providers`).catch(() => null);
             }
 
             const prefetchSingleEpisode = async (targetS, targetE) => {
@@ -2544,6 +2555,172 @@ if (headerRight) {
             return url;
         }
 
+        // Unified episode card renderer used across Dashboard (Up Next, Recently Watched), Series Season View, and History
+        window.renderEpisodeCard = (epInput, options = {}) => {
+            const {
+                variant = 'row', // 'grid' (Dashboard) | 'row' (History & Series Season view)
+                show = null,
+                season = null,
+                number = null,
+                title = null,
+                overview = '',
+                overviewId = '',
+                img = null,
+                imgId = '',
+                navHash = '',
+                contextBadge = '', // e.g. 'Up Next', 'Resume'
+                contextBadgeClass = 'bg-[var(--primary)] text-white',
+                thumbStatusHtml = '', // top-right check/upcoming badge
+                progress = 0,
+                tmdbRating = 0,
+                myRating = null,
+                ratedAt = null,
+                badgesHtml = '', // special episode type / hidden badges
+                metaItems = [], // array of HTML strings for the meta row
+                actionHtml = '',
+                footerLeftHtml = '',
+                cardClass = '',
+                borderClass = 'border-gray-800 hover:border-[var(--primary)]/70',
+                hoverActionsOnly = false,
+                hideShowEyebrow = false
+            } = options;
+
+            const epObj = epInput?.episode || epInput || {};
+            const showObj = show || epInput?.show || epObj.show || null;
+            const sNum = season !== null ? season : (epObj.season !== undefined ? epObj.season : (epObj.season_number !== undefined ? epObj.season_number : '?'));
+            const eNum = number !== null ? number : (epObj.number !== undefined ? epObj.number : (epObj.episode_number !== undefined ? epObj.episode_number : '?'));
+
+            const rawShowTitle = showObj?.title || showObj?.name || '';
+            let epTitle = title || epObj.title || epObj.name || `Episode ${eNum}`;
+            if (rawShowTitle && epTitle.toLowerCase().startsWith(rawShowTitle.toLowerCase() + ': ')) {
+                epTitle = epTitle.slice(rawShowTitle.length + 2);
+            } else if (rawShowTitle && epTitle.toLowerCase().startsWith(rawShowTitle.toLowerCase() + ' ')) {
+                epTitle = epTitle.slice(rawShowTitle.length + 1);
+            }
+
+            const safeShowTitle = rawShowTitle ? sanitizeHTML(rawShowTitle) : '';
+            const safeEpTitle = sanitizeHTML(epTitle);
+            const stillImg = img || getImage(epObj, 'episode', true);
+
+            const optPayload = {
+                id: epObj.id,
+                ids: epObj.ids,
+                title: epTitle,
+                poster_path: epObj.poster_path,
+                backdrop_path: epObj.backdrop_path,
+                still_path: epObj.still_path,
+                season: sNum,
+                number: eNum,
+                show: showObj ? {
+                    title: rawShowTitle,
+                    ids: showObj.ids,
+                    poster_path: showObj.poster_path,
+                    backdrop_path: showObj.backdrop_path
+                } : null
+            };
+            const setOpt = `sessionStorage.setItem('vt_optimistic', decodeURIComponent('${encodeURIComponent(JSON.stringify(optPayload)).replace(/'/g, "%27")}')); `;
+
+            let resolvedHash = navHash;
+            if (!resolvedHash) {
+                if (primaryDataSource === 'tmdb') {
+                    const showTmdb = showObj?.ids?.tmdb || showObj?.id;
+                    const fallbackId = epObj.ids?.trakt || epObj.ids?.tmdb || epObj.id;
+                    resolvedHash = (showTmdb && sNum !== '?' && eNum !== '?')
+                        ? `#detail/episode/${showTmdb}-${sNum}-${eNum}`
+                        : `#detail/episode/${fallbackId}`;
+                } else {
+                    const traktId = epObj.ids?.trakt || epObj.id || epObj.ids?.tmdb;
+                    resolvedHash = `#detail/episode/${traktId}`;
+                }
+            }
+
+            const tmdbPill = tmdbRating > 0 ? `<span class="text-amber-300 flex items-center gap-1"><i class="fa-solid fa-star text-[10px]"></i> ${Number(tmdbRating).toFixed(1)}</span>` : '';
+            const ratedDateTitle = ratedAt ? ` title="Rated ${new Date(ratedAt).toLocaleDateString()}"` : '';
+            const userPill = myRating ? `<span class="text-green-400 font-bold flex items-center gap-1 ${tmdbRating > 0 ? 'border-l border-gray-700 pl-2' : ''}"${ratedDateTitle}><i class="fa-solid fa-user-check text-[10px]"></i> ${myRating}</span>` : '';
+            const ratingCluster = (tmdbPill || userPill) ? `<div class="inline-flex items-center gap-2 bg-gray-900/80 px-2 py-0.5 rounded-md border border-gray-700/70 text-[11px] shrink-0">${tmdbPill}${userPill}</div>` : '';
+
+            const epCodeBadge = `<span class="bg-black/80 text-white px-2 py-0.5 rounded text-[10px] font-mono font-bold border border-white/10 shadow-sm">S${sNum}E${eNum}</span>`;
+            const ctxBadgeHtml = contextBadge ? `<span class="${contextBadgeClass} px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider shadow-sm">${contextBadge}</span>` : '';
+            const progressBarHtml = progress > 0 ? `<div class="absolute bottom-0 left-0 right-0 h-1.5 bg-black/70"><div class="bg-blue-500 h-full shadow-[0_0_5px_#3b82f6]" style="width: ${progress}%"></div></div>` : '';
+            const imgIdAttr = imgId ? `id="${imgId}"` : '';
+
+            const eyebrowHtml = (!hideShowEyebrow && safeShowTitle)
+                ? `<p class="text-[10px] text-gray-400 font-bold uppercase tracking-wider truncate mb-0.5">${safeShowTitle}</p>`
+                : '';
+
+            const metaHtml = metaItems.length > 0
+                ? `<div class="flex flex-wrap items-center gap-2 text-[11px] text-gray-400 mt-1.5">${metaItems.join('')}</div>`
+                : '';
+
+            if (variant === 'grid') {
+                const hasFooterBar = metaItems.length > 0 || !!actionHtml || !!badgesHtml || !!ratingCluster;
+                return `
+                <div class="card rounded-xl overflow-hidden border ${borderClass} bg-[var(--card)] transition cursor-pointer shadow-sm group relative flex flex-col animate-fade ${cardClass}" onclick="${setOpt} location.hash='${resolvedHash}'">
+                    <div class="aspect-video relative bg-gray-900 overflow-hidden flex-shrink-0">
+                        <img ${imgIdAttr} src="${stillImg}" class="w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-105 transition duration-500" loading="lazy" decoding="async" onerror="this.src='${PLACEHOLDER_IMG}'">
+                        <div class="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/20 pointer-events-none"></div>
+                        <div class="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-1.5">${epCodeBadge}${ctxBadgeHtml}</div>
+                            ${thumbStatusHtml}
+                        </div>
+                        <div class="absolute bottom-2.5 left-3 right-3 pointer-events-none">
+                            ${eyebrowHtml}
+                            <h3 class="font-bold text-sm sm:text-base leading-snug text-white group-hover:text-[var(--primary)] transition line-clamp-2 drop-shadow">${safeEpTitle}</h3>
+                        </div>
+                        ${progressBarHtml}
+                    </div>
+                    ${hasFooterBar ? `
+                    <div class="p-3 bg-[var(--card)] border-t border-gray-800/80 flex flex-col gap-2">
+                        ${(metaItems.length > 0 || badgesHtml || ratingCluster) ? `
+                        <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <div class="flex flex-wrap items-center gap-2 text-[11px] text-gray-400">
+                                ${metaItems.join('')}
+                                ${badgesHtml}
+                            </div>
+                            ${ratingCluster}
+                        </div>` : ''}
+                        ${overview ? `<p class="text-[11px] text-gray-400 line-clamp-1">${overview}</p>` : ''}
+                        ${actionHtml ? `<div class="relative z-10">${actionHtml}</div>` : ''}
+                    </div>` : ''}
+                </div>`;
+            }
+
+            // Unified 'row' variant (History + Series Season View)
+            const hasFooter = !!(footerLeftHtml || actionHtml);
+            const actionsWrapClass = hoverActionsOnly
+                ? 'flex items-center gap-1.5 shrink-0 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition ml-auto'
+                : 'flex items-center gap-2 shrink-0 ml-auto';
+
+            return `
+            <div class="card p-3 sm:p-3.5 rounded-xl flex flex-col sm:flex-row gap-3.5 sm:gap-4 border ${borderClass} bg-[var(--card)]/70 hover:bg-[var(--card)] transition cursor-pointer shadow-sm group relative animate-fade ${cardClass}" onclick="${setOpt} location.hash='${resolvedHash}'">
+                <div class="sm:w-48 md:w-52 flex-shrink-0 relative aspect-video sm:h-28 md:h-30 rounded-lg overflow-hidden bg-gray-900 border border-gray-800">
+                    <img ${imgIdAttr} src="${stillImg}" class="w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-105 transition duration-500" loading="lazy" decoding="async" onerror="this.src='${PLACEHOLDER_IMG}'">
+                    <div class="absolute top-2 left-2 flex items-center gap-1.5">${epCodeBadge}${ctxBadgeHtml}</div>
+                    ${thumbStatusHtml}
+                    ${progressBarHtml}
+                </div>
+                <div class="flex-grow min-w-0 flex flex-col justify-between">
+                    <div>
+                        ${eyebrowHtml}
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                <h4 class="font-bold text-sm sm:text-base text-gray-100 group-hover:text-[var(--primary)] transition break-words">${safeEpTitle}</h4>
+                                ${badgesHtml}
+                            </div>
+                            ${ratingCluster}
+                        </div>
+                        ${metaHtml}
+                        ${overview || overviewId ? `<p ${overviewId ? `id="${overviewId}"` : ''} class="text-gray-400 text-xs sm:text-sm mt-2 line-clamp-2 ${overview ? '' : 'hidden'}">${overview}</p>` : ''}
+                    </div>
+                    ${hasFooter ? `
+                    <div class="flex flex-wrap items-center justify-between gap-2 mt-2.5 pt-2 border-t border-gray-800/60">
+                        <div class="flex flex-wrap items-center gap-2">${footerLeftHtml}</div>
+                        ${actionHtml ? `<div class="${actionsWrapClass}">${actionHtml}</div>` : ''}
+                    </div>` : ''}
+                </div>
+            </div>`;
+        };
+
         const createCardHtml = (item, options = {}) => {
             const { layout = 'vertical', contextHtml = '', actionHtml = '', progress = 0, customSub = null } = options;
             
@@ -2899,6 +3076,11 @@ async function runSmart(cacheKey, fetcherFn, rendererFn, ttlMs = 120000) { // 2 
                             userRatingDetails.set(parseInt(d.tmdbId), { rating: d.rating, ratedAt: d.ratedAt });
                         }
                     });
+                    if (localRatingsSnap.size > 0) {
+                        if (document.getElementById('up-next-container') && !document.getElementById('up-next-container').classList.contains('hidden')) loadUpNext();
+                        if (document.getElementById('last-watched-container') && !document.getElementById('last-watched-container').classList.contains('hidden')) loadLastWatched();
+                        if (location.hash.startsWith('#history') && document.getElementById('history-list-container')) renderHistory(window.historyPage || 1);
+                    }
                 } catch(e) { console.warn("Could not load local ratings", e); }
             }
 
@@ -3115,18 +3297,38 @@ async function renderDashboard() {
 
                 const createCard = (h) => {
                     const dateObj = new Date(h.watched_at);
-                    const dateTimeDisplay = `<i class="fa-regular fa-clock mr-1 text-[var(--primary)]"></i> ${dateObj.toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'})} @ ${dateObj.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}`;
-                    
-                    let subTitle = h.media.year || '';
+                    const dateTimeDisplay = `<span class="inline-flex items-center gap-1"><i class="fa-regular fa-clock text-[var(--primary)]"></i> ${dateObj.toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'})} · ${dateObj.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>`;
+
                     if (h.type === 'episode') {
-                        const sNum = h.media.season || h.media.season_number;
-                        const eNum = h.media.number || h.media.episode_number;
-                        subTitle = (sNum !== undefined && eNum !== undefined) ? `S${sNum}E${eNum}` : '';
-                    } else if (!subTitle && h.media.release_date) {
+                        const tId = String(h.media.ids?.trakt || '');
+                        const tmdbId = String(h.media.ids?.tmdb || '');
+                        const sTmdb = h.media.show?.ids?.tmdb;
+                        const sNum = h.media.season !== undefined ? h.media.season : h.media.season_number;
+                        const eNum = h.media.number !== undefined ? h.media.number : h.media.episode_number;
+                        const cId = (sTmdb && sNum !== undefined && eNum !== undefined) ? `${sTmdb}-${sNum}-${eNum}` : null;
+                        const myRat = userRatings.get(cId) || userRatings.get(tId) || userRatings.get(tmdbId) || (tId && !isNaN(Number(tId)) ? userRatings.get(parseInt(tId)) : null) || h.rating || null;
+
+                        const lastMeta = [dateTimeDisplay];
+                        if (h.media.runtime) lastMeta.push(`<span><i class="fa-regular fa-clock mr-1 text-gray-500"></i>${h.media.runtime}m</span>`);
+
+                        return window.renderEpisodeCard(h.media, {
+                            variant: 'grid',
+                            show: h.media.show,
+                            imgId: `last-watched-img-${h.id}`,
+                            tmdbRating: h.media.rating || h.media.vote_average || 0,
+                            myRating: myRat,
+                            ratedAt: h.rated_at,
+                            badgesHtml: `<span class="text-[9px] bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/30 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">Episode</span>`,
+                            metaItems: lastMeta
+                        });
+                    }
+
+                    let subTitle = h.media.year || '';
+                    if (!subTitle && h.media.release_date) {
                         subTitle = h.media.release_date.substring(0,4);
                     }
 
-                    // Format it so createCardHtml handles it natively
+                    // Format it so createCardHtml handles movies/shows natively
                     const pseudoItem = {
                         type: h.type,
                         media_type: h.type,
@@ -3144,11 +3346,11 @@ async function renderDashboard() {
                 const rest = history.slice(3).map(createCard).join('');
 
                 let html = `<h2 class="app-section-title mb-6">Recently Watched</h2>`;
-                html += `<div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">${top3}</div>`;
+                html += `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">${top3}</div>`;
 
                 if (rest) {
                     html += `
-                        <div id="hidden-history" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 mt-6 hidden transition-all">
+                        <div id="hidden-history" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 mt-5 hidden transition-all">
                             ${rest}
                         </div>
                         <div class="mt-6 flex justify-center">
@@ -3654,9 +3856,39 @@ async function loadUpNext() {
                     </div>`;
                 }
 
+                if (!isMovie) {
+                    const sNum = data.season !== undefined ? data.season : data.season_number;
+                    const eNum = data.number !== undefined ? data.number : data.episode_number;
+                    const sTmdb = item.show?.ids?.tmdb || item.show?.id;
+                    const cId = (sTmdb && sNum !== undefined && eNum !== undefined) ? `${sTmdb}-${sNum}-${eNum}` : null;
+                    const tId = String(data.ids?.trakt || '');
+                    const myRat = userRatings.get(cId) || userRatings.get(tId) || (tId && !isNaN(Number(tId)) ? userRatings.get(parseInt(tId)) : null);
+                    const epMeta = [];
+                    const epAir = data.air_date || data.first_aired;
+                    if (epAir) epMeta.push(`<span><i class="fa-regular fa-calendar mr-1 text-gray-500"></i>${new Date(epAir).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>`);
+                    if (data.runtime) epMeta.push(`<span><i class="fa-regular fa-clock mr-1 text-gray-500"></i>${data.runtime}m</span>`);
+                    if (item.isResume) epMeta.push(`<span class="text-blue-400 font-bold">${Math.round(progress)}% resumed</span>`);
+
+                    return window.renderEpisodeCard(data, {
+                        variant: 'grid',
+                        show: item.show,
+                        season: sNum,
+                        number: eNum,
+                        overview: data.overview || '',
+                        contextBadge: item.isResume ? 'Resume' : 'Up Next',
+                        contextBadgeClass: item.isResume ? 'bg-blue-600 text-white' : 'bg-[var(--primary)] text-white',
+                        progress: progress,
+                        tmdbRating: data.rating || data.vote_average || 0,
+                        myRating: myRat,
+                        metaItems: epMeta,
+                        actionHtml: actionBtns,
+                        borderClass: progress > 0 && progress < 100 ? 'border-blue-500/50 shadow-[0_0_10px_rgba(59,130,246,0.15)]' : 'border-gray-800 hover:border-[var(--primary)]'
+                    });
+                }
+
                 const contextHtml = `<div class="absolute top-2 left-2 ${item.isResume ? 'bg-blue-600' : 'bg-black/70'} text-white px-1.5 py-0.5 rounded text-[10px] font-bold shadow uppercase tracking-wider">${item.isResume ? 'Resume' : 'Up Next'}</div>`;
                 
-                const customSub = (isMovie ? (item.movie?.year || item.year) : `S${data.season || data.season_number} E${data.number || data.episode_number}`) + (item.isResume ? `<span class="text-blue-400 ml-1">(${Math.round(progress)}%)</span>` : '');
+                const customSub = (item.movie?.year || item.year) + (item.isResume ? `<span class="text-blue-400 ml-1">(${Math.round(progress)}%)</span>` : '');
 
                 return createCardHtml(item, {
                     layout: 'horizontal',
@@ -3673,11 +3905,11 @@ async function loadUpNext() {
             const overflowItems = items.slice(VISIBLE_COUNT);
 
             let html = `<h2 class="app-section-title mb-6">Continue Watching</h2>`;
-            html += `<div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">${topItems.map(createCard).join('')}</div>`;
+            html += `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">${topItems.map(createCard).join('')}</div>`;
 
             if (overflowItems.length > 0) {
                 html += `
-                    <div id="hidden-upnext" class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 mt-6 hidden transition-all duration-500">
+                    <div id="hidden-upnext" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 mt-5 hidden transition-all duration-500">
                         ${overflowItems.map(createCard).join('')}
                     </div>
                     <div class="mt-6 flex justify-center">
@@ -4288,12 +4520,12 @@ let listsIn = [];
                         
                         // Fetch TMDB show & episode first so localHistoryFetch has resolved showInfo, item, season & episode IDs
                         const [fetchedShow, fetchedEp] = await Promise.all([
-                            fetchTMDB(`/tv/${resolvedShowId}?append_to_response=external_ids,aggregate_credits,watch/providers`),
+                            fetchTMDB(`/tv/${resolvedShowId}?append_to_response=external_ids,credits,watch/providers`),
                             fetchTMDB(tmdbEndpoint)
                         ]);
                         showInfo = fetchedShow;
                         item = fetchedEp;
-                        showPeople = { cast: showInfo.aggregate_credits?.cast || showInfo.credits?.cast || [] };
+                        showPeople = { cast: showInfo.credits?.cast || [] };
                         showInfo.title = showInfo.name;
                         showInfo.ids = { tmdb: resolvedShowId, trakt: resolvedShowId, imdb: showInfo.external_ids?.imdb_id };
                         if (item) {
@@ -4305,8 +4537,8 @@ let listsIn = [];
                     } else {
                         // Add watch/providers to append_to_response to fetch 'Where to Watch' data alongside movie/show info
                         // TV Shows require aggregate_credits to get the full series main cast rather than just the pilot cast
-                        const castEndpoint = tmdbType === 'tv' ? 'aggregate_credits,credits' : 'credits';
-                        tmdbEndpoint = `/${tmdbType}/${id}?append_to_response=${castEndpoint},videos,recommendations,external_ids,watch/providers`;
+                        const castEndpoint = tmdbType === 'tv' ? 'aggregate_credits,credits,content_ratings' : 'credits,release_dates';
+                        tmdbEndpoint = `/${tmdbType}/${id}?append_to_response=${castEndpoint},videos,recommendations,external_ids,watch/providers,keywords`;
                     }
                     
                     try {
@@ -4352,9 +4584,6 @@ let listsIn = [];
                         guest_stars: item.guest_stars || item.credits?.guest_stars || [],
                         crew: item.aggregate_credits?.crew || item.credits?.crew || []
                     };
-                    // Remove duplicates by ID
-                    const seenCast = new Set();
-                    people.cast = people.cast.filter(c => { const pid = c.id || c.person?.ids?.trakt; if(seenCast.has(pid)) return false; seenCast.add(pid); return true; });
                     
                     // Map Related/Recommendations
                     related = item.recommendations?.results?.map(r => ({ ...r, type: tmdbType === 'tv' ? 'show' : 'movie' })) || [];
@@ -4367,8 +4596,16 @@ let listsIn = [];
                     if (tmdbType === 'tv') {
                         item.year = item.first_air_date ? item.first_air_date.substring(0, 4) : '';
                         item.runtime = item.episode_run_time && item.episode_run_time.length > 0 ? item.episode_run_time[0] : 0;
+                        if (!item.network && item.networks && item.networks.length > 0) item.network = item.networks[0].name;
+                        const crList = item.content_ratings?.results || [];
+                        const crMatch = crList.find(r => r.iso_3166_1 === 'GB') || crList.find(r => r.iso_3166_1 === 'US') || crList[0];
+                        if (crMatch && crMatch.rating) item.certification = crMatch.rating;
                     } else if (type === 'movie') {
                          item.year = item.release_date ? item.release_date.substring(0, 4) : '';
+                         const rdList = item.release_dates?.results || [];
+                         const rdRegion = rdList.find(r => r.iso_3166_1 === 'GB') || rdList.find(r => r.iso_3166_1 === 'US') || rdList[0];
+                         const rdCert = rdRegion?.release_dates?.find(d => d.certification && d.certification.trim())?.certification;
+                         if (rdCert) item.certification = rdCert;
                          
                          // Fetch TMDB Collection if it belongs to one to populate the Previous/Next collection navigation
                          if (item.belongs_to_collection) {
@@ -4640,15 +4877,71 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                 }
                 const studios = item.production_companies ? item.production_companies.slice(0,2).map(c => c.name).join(', ') : 'N/A';
                 let director = 'N/A';
-                if(people && people.crew) {
-                    // Normalize extraction for both TMDB (flat array) and Trakt (nested object)
-                    if (Array.isArray(people.crew)) { 
-                        const directors = people.crew.filter(c => c.job === 'Director');
-                        if (directors.length > 0) director = directors.map(d => d.name).join(', ');
-                    } else if (people.crew.directing && people.crew.directing.length > 0) { 
-                        director = people.crew.directing.map(d => d.person.name).join(', ');
+                let directorLabel = 'Director';
+                const formatPersonLinks = (list, getName, getId) => list.map(entry => {
+                    const name = getName(entry);
+                    const pid = getId(entry);
+                    return pid ? `<a href="#detail/person/${pid}" class="hover:text-[var(--primary)] hover:underline transition">${name}</a>` : name;
+                }).join(', ');
+
+                if (type === 'show' && item.created_by && item.created_by.length > 0) {
+                    director = formatPersonLinks(item.created_by, c => c.name, c => c.id);
+                    directorLabel = item.created_by.length > 1 ? 'Creators' : 'Creator';
+                }
+                let writer = 'N/A';
+                let writerLabel = 'Writer';
+                if (people && people.crew) {
+                    // Normalize extraction for TMDB (flat array or aggregate_credits jobs[]) and Trakt (nested object)
+                    if (Array.isArray(people.crew)) {
+                        if (director === 'N/A') {
+                            const directors = people.crew.filter(c => c.job === 'Director' || (c.jobs && c.jobs.some(j => j.job === 'Director')));
+                            if (directors.length > 0) {
+                                director = formatPersonLinks(directors.slice(0, 3), d => d.name, d => d.id);
+                                if (directors.length > 1) directorLabel = 'Directors';
+                            }
+                        }
+                        const writerJobs = new Set(['Writer', 'Screenplay', 'Story', 'Teleplay']);
+                        const seenWriters = new Set();
+                        const writers = people.crew.filter(c => {
+                            const isW = writerJobs.has(c.job) || (c.jobs && c.jobs.some(j => writerJobs.has(j.job)));
+                            const key = c.id || c.name;
+                            if (!isW || seenWriters.has(key)) return false;
+                            seenWriters.add(key);
+                            return true;
+                        });
+                        if (writers.length > 0) {
+                            writer = formatPersonLinks(writers.slice(0, 3), w => w.name, w => w.id);
+                            if (writers.length > 1) writerLabel = 'Writers';
+                        }
+                    } else {
+                        if (people.crew.directing && people.crew.directing.length > 0) {
+                            director = formatPersonLinks(people.crew.directing.slice(0, 3), d => d.person.name, d => d.person?.ids?.trakt);
+                            if (people.crew.directing.length > 1) directorLabel = 'Directors';
+                        }
+                        if (people.crew.writing && people.crew.writing.length > 0) {
+                            writer = formatPersonLinks(people.crew.writing.slice(0, 3), w => w.person.name, w => w.person?.ids?.trakt);
+                            if (people.crew.writing.length > 1) writerLabel = 'Writers';
+                        }
                     }
                 }
+
+                const tmdbScoreHtml = item.vote_average > 0 ? `<span class="bg-gray-800/80 text-amber-300 px-2.5 py-0.5 rounded border border-amber-500/30 text-xs font-bold flex items-center gap-1" title="TMDB Community Score"><i class="fa-solid fa-star text-[10px]"></i> ${Number(item.vote_average).toFixed(1)}</span>` : '';
+                const formatMoney = (val) => {
+                    if (!val || val <= 0) return null;
+                    if (val >= 1e9) return `$${(val / 1e9).toFixed(2).replace(/\.00$/, '')}B`;
+                    if (val >= 1e6) return `$${(val / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
+                    if (val >= 1e3) return `$${Math.round(val / 1e3)}K`;
+                    return `$${val.toLocaleString()}`;
+                };
+                const budgetStr = type === 'movie' ? formatMoney(item.budget) : null;
+                const revenueStr = type === 'movie' ? formatMoney(item.revenue) : null;
+                const keywordList = item.keywords?.keywords || item.keywords?.results || [];
+                const keywordsHtml = keywordList.length > 0 ? `<div class="flex flex-wrap gap-1.5 mb-6">${keywordList.slice(0, 10).map(k => `<span class="text-[10px] text-gray-400 bg-gray-800/50 border border-gray-700/60 px-2 py-0.5 rounded-full">#${k.name}</span>`).join('')}</div>` : '';
+                const nextAirHtml = (type === 'show' && item.next_episode_to_air) ? (() => {
+                    const nxa = item.next_episode_to_air;
+                    const nxaDate = nxa.air_date ? new Date(nxa.air_date).toLocaleDateString() : 'TBA';
+                    return `<div class="mb-6 bg-blue-950/30 border border-blue-800/40 rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs text-blue-200"><span class="bg-blue-600/30 text-blue-300 border border-blue-500/40 px-2 py-0.5 rounded font-bold uppercase text-[10px] tracking-wider"><i class="fa-regular fa-calendar-check mr-1"></i> Airing Next</span><span class="font-bold">S${nxa.season_number}E${nxa.episode_number}${nxa.name ? `: ${nxa.name}` : ''}</span><span class="text-blue-300/80 ml-auto font-mono">${nxaDate}</span></div>`;
+                })() : '';
 
                 const watchLink = `https://trakt.tv/${type === 'episode' ? 'shows' : type + 's'}/${id}/watchnow`;
 
@@ -4745,9 +5038,21 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
 
                     let trueRegularIds = new Set();
                     if (isEpisode && showPeople && showPeople.cast) {
-                        showPeople.cast.slice(0, 30).forEach(p => {
+                        showPeople.cast.slice(0, 20).forEach(p => {
                             const { id } = getP(p);
                             if (id) trueRegularIds.add(id);
+                        });
+                    }
+
+                    if (people.cast) {
+                        people.cast.forEach(p => {
+                            const { id, obj } = getP(p);
+                            if (id && !seenIds.has(id)) {
+                                seenIds.add(id);
+                                let role = isEpisode ? 'Series Regular' : 'Main Cast';
+                                if (isEpisode && trueRegularIds.size > 0 && !trueRegularIds.has(id)) role = 'Guest Star';
+                                combinedMembers.push({ ...p, role_type: role, normPerson: obj, normId: id });
+                            }
                         });
                     }
 
@@ -4761,28 +5066,14 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                         });
                     }
 
-                    if (people.cast) {
-                        people.cast.forEach(p => {
-                            const { id, obj } = getP(p);
-                            if (id && !seenIds.has(id)) {
-                                seenIds.add(id);
-                                let role = isEpisode ? 'Series Regular' : 'Main Cast';
-                                if (isEpisode && trueRegularIds.size > 0 && !trueRegularIds.has(id)) role = 'Guest Star'; 
-                                combinedMembers.push({ ...p, role_type: role, normPerson: obj, normId: id });
-                            }
-                        });
-                    }
-                    
-                    // Inject missing Series Regulars (Crucial for TMDB where people.cast is often empty for episodes)
-                    if (isEpisode && showPeople && showPeople.cast) {
+                    // Only fall back to show-level billed regulars if the episode has no credits at all
+                    if (isEpisode && combinedMembers.length === 0 && showPeople && showPeople.cast) {
                         showPeople.cast.forEach(p => {
                             const { id, obj } = getP(p);
                             if (id && !seenIds.has(id)) {
                                 seenIds.add(id);
-                                // Extract character name from TMDB aggregate_credits 'roles' array
                                 let charName = p.character;
                                 if (!charName && p.roles && p.roles.length > 0) charName = p.roles[0].character;
-                                
                                 combinedMembers.push({ ...p, character: charName, role_type: 'Series Regular', normPerson: obj, normId: id });
                             }
                         });
@@ -4799,11 +5090,11 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
 
                     if (combinedMembers.length > 0) {
                                 castHtml = `
-                                <h3 class="text-[10px] font-bold text-gray-400 mb-4 uppercase tracking-widest mt-8"><i class="fa-solid fa-users mr-1 text-[var(--primary)]"></i> Top Cast & Guests</h3>
+                                <h3 class="text-[10px] font-bold text-gray-400 mb-4 uppercase tracking-widest mt-8"><i class="fa-solid fa-users mr-1 text-[var(--primary)]"></i> ${isEpisode ? 'Top Cast & Guests' : 'Top Cast'}</h3>
                                 <div class="flex gap-4 overflow-x-auto pb-6 hide-scroll">
                                     ${combinedMembers.slice(0, 20).map(person => {
                                          const pImg = getImage(person.normPerson, 'person'); 
-                                         const charName = person.character || (person.characters ? person.characters[0] : 'Unknown');
+                                         const charName = person.character || (person.characters ? person.characters[0] : null) || (person.roles && person.roles.length > 0 ? person.roles[0].character : null) || 'Unknown';
                                          const roleStyle = person.role_type.includes('Guest') ? 'text-amber-400 bg-amber-900/20 border border-amber-500/30' : 'text-[var(--primary)] bg-[var(--primary)]/10 border border-[var(--primary)]/30';
 
                                          return `
@@ -4815,6 +5106,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                                 <p class="font-bold text-xs truncate w-full text-gray-200 group-hover:text-white transition">${person.normPerson.name}</p>
                                                 <span class="text-[8px] uppercase font-bold ${roleStyle} px-1.5 py-0.5 rounded-full mt-1 mb-0.5">${person.role_type}</span>
                                                 <p class="text-[10px] text-gray-500 truncate w-full" title="${charName}">${charName}</p>
+                                                ${type === 'show' && person.total_episode_count ? `<p class="text-[9px] text-gray-400/80 font-medium mt-0.5">${person.total_episode_count} ep${person.total_episode_count === 1 ? '' : 's'}</p>` : ''}
                                             </div>
                                          </div>`
                                     }).join('')}
@@ -4873,6 +5165,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                 <a href="#detail/show/${showInfo.ids.trakt}/season/${item.season}" class="bg-gray-800/80 hover:bg-gray-700 text-white px-2.5 py-1 rounded border border-gray-600 transition">Season ${item.season}</a>
                                 <span class="bg-gray-800/80 text-gray-300 px-2.5 py-1 rounded border border-gray-600">Ep ${item.number}</span>
                                 ${epTypeBadgeHtml}
+                                ${tmdbScoreHtml}
                                 ${statusBadge} ${myRatingHtml}
                             </div>
                         </div>
@@ -4880,6 +5173,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                     <div class="md:hidden flex flex-wrap items-center gap-2 text-[10px] font-medium mb-4 px-2">
                         <a href="#detail/show/${showInfo.ids.trakt}/season/${item.season}" class="bg-gray-800 text-white px-2 py-1 rounded border border-gray-700">S${item.season} E${item.number}</a>
                         ${epTypeBadgeHtml}
+                        ${tmdbScoreHtml}
                         ${statusBadge} ${myRatingHtml}
                     </div>
                     <div class="w-full">
@@ -4981,7 +5275,8 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                             
                             <!-- Sleek Metadata Grid -->
                             <div class="flex flex-wrap gap-3 mb-8 mt-4 pt-6 border-t border-gray-800/50">
-                                ${director !== 'N/A' ? `<div class="bg-gray-800/30 border border-gray-700/50 rounded-xl px-4 py-2 min-w-[120px]"><span class="text-[9px] uppercase font-bold tracking-widest text-gray-500 block mb-0.5">Director</span><span class="text-sm font-bold text-gray-200 truncate block">${director}</span></div>` : ''}
+                                ${director !== 'N/A' ? `<div class="bg-gray-800/30 border border-gray-700/50 rounded-xl px-4 py-2 min-w-[120px]"><span class="text-[9px] uppercase font-bold tracking-widest text-gray-500 block mb-0.5">${directorLabel}</span><span class="text-sm font-bold text-gray-200 truncate block">${director}</span></div>` : ''}
+                                ${writer !== 'N/A' ? `<div class="bg-gray-800/30 border border-gray-700/50 rounded-xl px-4 py-2 min-w-[120px]"><span class="text-[9px] uppercase font-bold tracking-widest text-gray-500 block mb-0.5">${writerLabel}</span><span class="text-sm font-bold text-gray-200 truncate block">${writer}</span></div>` : ''}
                                 ${network !== 'N/A' ? `<div class="bg-gray-800/30 border border-gray-700/50 rounded-xl px-4 py-2 min-w-[120px]"><span class="text-[9px] uppercase font-bold tracking-widest text-gray-500 block mb-0.5">Network</span><span class="text-sm font-bold text-gray-200 truncate block">${network}</span></div>` : ''}
                                 <div class="bg-gray-800/30 border border-gray-700/50 rounded-xl px-4 py-2 min-w-[120px]"><span class="text-[9px] uppercase font-bold tracking-widest text-gray-500 block mb-0.5">Watch Count</span><span class="text-sm font-bold text-gray-200 truncate block">${plays} play${plays === 1 ? '' : 's'}</span></div>
                                 ${plays > 0 && history.length > 0 ? `<div class="bg-gray-800/30 border border-gray-700/50 rounded-xl px-4 py-2 min-w-[120px]"><span class="text-[9px] uppercase font-bold tracking-widest text-gray-500 block mb-0.5">Last Watched</span><span class="text-sm font-bold text-gray-200 truncate block">${new Date(history[0].watched_at).toLocaleDateString()}</span></div>` : ''}
@@ -5225,6 +5520,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
     <!-- Display movie runtime next to year and certification -->
     ${type === 'movie' && item.runtime ? `<span class="bg-gray-800/80 px-3 py-1 rounded-md border border-gray-700 text-gray-300 shadow-sm"><i class="fa-regular fa-clock mr-1 text-[var(--primary)]"></i> ${runtimeStr}</span>` : ''}
     <span class="border border-gray-600 px-2 py-0.5 rounded text-xs uppercase text-gray-400">${cert}</span>
+    ${tmdbScoreHtml}
     ${statusBadge}${myRatingHtml}
 </div>
                             
@@ -5237,7 +5533,11 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                             
                             <!-- Info Text -->
                             <div class="flex flex-wrap gap-3 mb-6">
-                                ${director !== 'N/A' ? `<div class="bg-gray-800/40 border border-gray-700/50 rounded-lg px-3 py-1.5 min-w-[100px]"><span class="text-[9px] uppercase tracking-wider text-gray-500 block mb-0.5">Director</span><span class="text-sm font-bold text-gray-200 truncate block">${director}</span></div>` : ''}
+                                ${director !== 'N/A' ? `<div class="bg-gray-800/40 border border-gray-700/50 rounded-lg px-3 py-1.5 min-w-[100px]"><span class="text-[9px] uppercase tracking-wider text-gray-500 block mb-0.5">${directorLabel}</span><span class="text-sm font-bold text-gray-200 truncate block">${director}</span></div>` : ''}
+                                ${writer !== 'N/A' ? `<div class="bg-gray-800/40 border border-gray-700/50 rounded-lg px-3 py-1.5 min-w-[100px]"><span class="text-[9px] uppercase tracking-wider text-gray-500 block mb-0.5">${writerLabel}</span><span class="text-sm font-bold text-gray-200 truncate block">${writer}</span></div>` : ''}
+                                ${type === 'show' && (item.number_of_seasons || item.number_of_episodes) ? `<div class="bg-gray-800/40 border border-gray-700/50 rounded-lg px-3 py-1.5 min-w-[100px]"><span class="text-[9px] uppercase tracking-wider text-gray-500 block mb-0.5">Run</span><span class="text-sm font-bold text-gray-200 truncate block">${item.number_of_seasons || 0} Season${item.number_of_seasons === 1 ? '' : 's'} · ${item.number_of_episodes || 0} Eps</span></div>` : ''}
+                                ${budgetStr ? `<div class="bg-gray-800/40 border border-gray-700/50 rounded-lg px-3 py-1.5 min-w-[100px]"><span class="text-[9px] uppercase tracking-wider text-gray-500 block mb-0.5">Budget</span><span class="text-sm font-bold text-gray-200 truncate block">${budgetStr}</span></div>` : ''}
+                                ${revenueStr ? `<div class="bg-gray-800/40 border border-gray-700/50 rounded-lg px-3 py-1.5 min-w-[100px]"><span class="text-[9px] uppercase tracking-wider text-gray-500 block mb-0.5">Box Office</span><span class="text-sm font-bold text-gray-200 truncate block">${revenueStr}</span></div>` : ''}
                                 ${studios !== 'N/A' ? `<div class="bg-gray-800/40 border border-gray-700/50 rounded-lg px-3 py-1.5 min-w-[100px]"><span class="text-[9px] uppercase tracking-wider text-gray-500 block mb-0.5">Studio</span><span class="text-sm font-bold text-gray-200 truncate block">${studios}</span></div>` : ''}
                                 ${network !== 'N/A' ? `<div class="bg-gray-800/40 border border-gray-700/50 rounded-lg px-3 py-1.5 min-w-[100px]"><span class="text-[9px] uppercase tracking-wider text-gray-500 block mb-0.5">Network</span><span class="text-sm font-bold text-gray-200 truncate block">${network}</span></div>` : ''}
                                 ${type === 'show' ? '' : `<div class="bg-gray-800/40 border border-gray-700/50 rounded-lg px-3 py-1.5 min-w-[100px]"><span class="text-[9px] uppercase tracking-wider text-gray-500 block mb-0.5">Watch Count</span><span class="text-sm font-bold text-gray-200 truncate block">${plays} play${plays === 1 ? '' : 's'}</span></div>`}
@@ -5248,7 +5548,9 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                             ${providersHtml}
                             
                             <!-- Overview Text -->
-                            <p class="text-gray-300 text-sm md:text-base leading-relaxed mb-8 max-w-3xl">${item.overview || 'No overview available.'}</p>
+                            <p class="text-gray-300 text-sm md:text-base leading-relaxed mb-6 max-w-3xl">${item.overview || 'No overview available.'}</p>
+                            ${nextAirHtml}
+                            ${keywordsHtml}
                             
                             ${castHtml}
                             ${progressHtml}
@@ -5671,19 +5973,11 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
 
                                 const cardsHtml = filtered.length > 0 ? filtered.map(({ ep, epS, epLogs, isWatched, airStr, isUnaired }) => {
                                     const epLink = primaryDataSource === 'tmdb' ? `#detail/episode/${tmdbShowId}-${epS}-${ep.number}` : `#detail/episode/${ep.ids.trakt}`;
-                                    const epOpt = encodeURIComponent(JSON.stringify({
-                                        ids: ep.ids, title: ep.title, type: 'episode', season: epS, number: ep.number, still_path: ep.still_path,
-                                        show: { title: item.title, ids: item.ids, poster_path: item.poster_path, backdrop_path: item.backdrop_path }
-                                    })).replace(/'/g, "%27");
-                                    const epSetOpt = `sessionStorage.setItem('vt_optimistic', decodeURIComponent('${epOpt}')); `;
-
                                     const cId = `${tmdbShowId}-${epS}-${ep.number}`;
                                     const tId = String(ep.ids?.trakt || '');
                                     const localRating = userRatings.get(cId) || userRatings.get(tId) || (tId && !isNaN(Number(tId)) ? userRatings.get(parseInt(tId)) : null);
                                     const finalRating = localRating || ep.user_rating;
                                     const rDetails = userRatingDetails.get(cId) || userRatingDetails.get(tId) || (tId && !isNaN(Number(tId)) ? userRatingDetails.get(parseInt(tId)) : null);
-                                    const ratedStr = rDetails?.ratedAt ? `<span class="text-[9px] text-gray-400 font-normal ml-1">(${new Date(rDetails.ratedAt).toLocaleDateString()})</span>` : '';
-                                    const epRating = finalRating ? `<span class="text-green-400 text-xs font-bold border border-green-500/50 px-1.5 py-0.5 rounded shadow-sm">You: ${finalRating}${ratedStr}</span>` : '';
 
                                     const watchedDateStr = epLogs.length > 0 
                                         ? `<div class="inline-flex flex-wrap items-center gap-1.5">` + epLogs.map(h => {
@@ -5694,9 +5988,6 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                         : '';
 
                                     const epPlayback = findPlayback(ep.ids?.trakt || ep.id, ep);
-                                    const pbThumbBar = epPlayback ? `<div class="absolute bottom-0 left-0 right-0 h-1.5 bg-black/70"><div class="bg-blue-500 h-full" style="width: ${epPlayback.progress}%"></div></div>` : '';
-                                    const pbText = epPlayback ? `<span class="text-[10px] text-blue-400 font-bold">${Math.round(epPlayback.progress)}% resumed</span>` : '';
-
                                     const epCanonicalId = (primaryDataSource === 'tmdb') ? cId : ep.ids.trakt;
                                     const isEpHidden = epHiddenArr.some(h => String(h.id) === String(epCanonicalId) && h.type === 'episode');
                                     const hiddenBadge = isEpHidden ? `<span class="bg-red-900/80 text-red-200 text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider border border-red-500/50 shadow-sm flex-shrink-0"><i class="fa-solid fa-eye-slash mr-1"></i> Hidden</span>` : '';
@@ -5723,37 +6014,34 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                                         ? `<div class="absolute top-2 right-2 bg-green-500 text-black w-6 h-6 rounded-full flex items-center justify-center shadow-lg"><i class="fa-solid fa-check text-xs"></i></div>`
                                         : (isUnaired ? `<div class="absolute top-2 right-2 bg-amber-500/90 text-black text-[9px] font-bold px-1.5 py-0.5 rounded uppercase shadow">Upcoming</div>` : '');
 
-                                    return `<div class="card p-3.5 sm:p-4 rounded-xl flex flex-col sm:flex-row gap-4 border transition ${cardBorder}">
-                                        <div class="sm:w-52 flex-shrink-0 relative cursor-pointer group aspect-video sm:aspect-auto sm:h-32 rounded-lg overflow-hidden bg-gray-900" onclick="${epSetOpt} location.hash='${epLink}'">
-                                            <img src="${getImage(ep, 'episode', true)}" class="w-full h-full object-cover shadow-md group-hover:scale-105 transition duration-300" onerror="this.src='${PLACEHOLDER_IMG}'">
-                                            <div class="absolute top-2 left-2 bg-black/75 px-2 py-0.5 rounded text-xs font-bold text-white border border-white/10">S${epS}E${ep.number}</div>
-                                            ${thumbStatus}
-                                            ${pbThumbBar}
-                                        </div>
-                                        <div class="flex-grow min-w-0 flex flex-col justify-between">
-                                            <div>
-                                                <div class="flex flex-wrap items-center gap-2">
-                                                    <h4 class="font-bold text-base sm:text-lg text-gray-100 break-words hover:text-yellow-500 cursor-pointer transition" onclick="${epSetOpt} location.hash='${epLink}'">${ep.title || 'Episode ' + ep.number}</h4>
-                                                    ${typeBadge}${hiddenBadge}
-                                                </div>
-                                                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs">
-                                                    ${airBadge}
-                                                    ${epRuntime ? `<span class="text-gray-400"><i class="fa-regular fa-clock mr-1 text-gray-500"></i>${epRuntime}m</span>` : ''}
-                                                    <span class="text-gray-400"><i class="fa-solid fa-star text-yellow-500 mr-1"></i>${ep.rating ? ep.rating.toFixed(1) : '-'}</span>
-                                                    ${pbText}
-                                                </div>
-                                                <p class="text-gray-400 text-sm mt-2 line-clamp-2">${ep.overview || 'No description.'}</p>
-                                            </div>
-                                            <div class="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2 border-t border-gray-800/60">
-                                                <div class="flex flex-wrap items-center gap-2">${epRating}${watchedDateStr}</div>
-                                                <div class="flex items-center gap-2 ml-auto">
-                                                    <button class="text-xs ${isEpHidden ? 'bg-red-900/30 text-red-400 hover:bg-red-600 hover:text-white border-red-900/50 hover:border-red-600' : 'bg-gray-800 text-gray-400 hover:bg-gray-600 hover:text-white border-gray-700 hover:border-gray-500'} px-3 py-2 rounded-xl transition shadow-md border flex items-center justify-center" onclick="event.stopPropagation(); window.toggleHidden('${epCanonicalId}', 'episode', '${item.title.replace(/'/g, "\\'")} S${epS}E${ep.number}: ${ep.title.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')" title="${isEpHidden ? 'Unhide Episode' : 'Hide Episode'}"><i class="fa-solid ${isEpHidden ? 'fa-eye' : 'fa-eye-slash'}"></i></button>
-                                                    <button class="text-xs bg-yellow-900/30 text-yellow-500 hover:bg-yellow-500 hover:text-black border border-yellow-900/50 hover:border-yellow-500 px-3 py-2 rounded-xl transition shadow-md flex items-center justify-center" onclick="event.stopPropagation(); window.openQuickRate('${epCanonicalId}', 'episode', '${item.title.replace(/'/g, "\\'")} S${epS}E${ep.number}: ${ep.title.replace(/'/g, "\\'").replace(/"/g, '&quot;')}', true)" title="Rate Episode"><i class="fa-solid fa-star"></i></button>
-                                                    <button class="scrobble-btn text-xs ${isWatched ? 'bg-green-600/20 hover:bg-green-600 text-green-400 hover:text-white border border-green-600/40' : 'bg-yellow-500 hover:bg-yellow-600 text-black'} px-3.5 py-2 rounded-xl font-bold shadow-md flex items-center transition" data-json='${JSON.stringify({ids: ep.ids, title: `${item.title} ${epS}x${ep.number}: ${ep.title}`, name: ep.title, type: 'episode', runtime: epRuntime || item.runtime, season: epS, number: ep.number, still_path: ep.still_path, isWatched, show: { title: item.title, ids: item.ids, poster_path: item.poster_path, backdrop_path: item.backdrop_path } }).replace(/'/g, "&apos;")}' data-type="episode"><i class="fa-solid ${isWatched ? 'fa-rotate-right' : 'fa-check'} mr-1.5"></i> ${isWatched ? 'Rewatch' : 'Log'}</button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>`;
+                                    const seasonMeta = [airBadge];
+                                    if (epRuntime) seasonMeta.push(`<span><i class="fa-regular fa-clock mr-1 text-gray-500"></i>${epRuntime}m</span>`);
+                                    if (epPlayback) seasonMeta.push(`<span class="text-blue-400 font-bold">${Math.round(epPlayback.progress)}% resumed</span>`);
+
+                                    const seasonActions = `
+                                        <button class="text-xs ${isEpHidden ? 'bg-red-900/30 text-red-400 hover:bg-red-600 hover:text-white border-red-900/50 hover:border-red-600' : 'bg-gray-800 text-gray-400 hover:bg-gray-600 hover:text-white border-gray-700 hover:border-gray-500'} px-3 py-2 rounded-xl transition shadow-md border flex items-center justify-center" onclick="event.stopPropagation(); window.toggleHidden('${epCanonicalId}', 'episode', '${item.title.replace(/'/g, "\\'")} S${epS}E${ep.number}: ${ep.title.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')" title="${isEpHidden ? 'Unhide Episode' : 'Hide Episode'}"><i class="fa-solid ${isEpHidden ? 'fa-eye' : 'fa-eye-slash'}"></i></button>
+                                        <button class="text-xs bg-yellow-900/30 text-yellow-500 hover:bg-yellow-500 hover:text-black border border-yellow-900/50 hover:border-yellow-500 px-3 py-2 rounded-xl transition shadow-md flex items-center justify-center" onclick="event.stopPropagation(); window.openQuickRate('${epCanonicalId}', 'episode', '${item.title.replace(/'/g, "\\'")} S${epS}E${ep.number}: ${ep.title.replace(/'/g, "\\'").replace(/"/g, '&quot;')}', true)" title="Rate Episode"><i class="fa-solid fa-star"></i></button>
+                                        <button class="scrobble-btn text-xs ${isWatched ? 'bg-green-600/20 hover:bg-green-600 text-green-400 hover:text-white border border-green-600/40' : 'bg-yellow-500 hover:bg-yellow-600 text-black'} px-3.5 py-2 rounded-xl font-bold shadow-md flex items-center transition" data-json='${JSON.stringify({ids: ep.ids, title: `${item.title} ${epS}x${ep.number}: ${ep.title}`, name: ep.title, type: 'episode', runtime: epRuntime || item.runtime, season: epS, number: ep.number, still_path: ep.still_path, isWatched, show: { title: item.title, ids: item.ids, poster_path: item.poster_path, backdrop_path: item.backdrop_path } }).replace(/'/g, "&apos;")}' data-type="episode"><i class="fa-solid ${isWatched ? 'fa-rotate-right' : 'fa-check'} mr-1.5"></i> ${isWatched ? 'Rewatch' : 'Log'}</button>`;
+
+                                    return window.renderEpisodeCard(ep, {
+                                        variant: 'row',
+                                        show: item,
+                                        season: epS,
+                                        number: ep.number,
+                                        overview: ep.overview || 'No description.',
+                                        navHash: epLink,
+                                        thumbStatusHtml: thumbStatus,
+                                        progress: epPlayback ? epPlayback.progress : 0,
+                                        tmdbRating: ep.rating || ep.vote_average || 0,
+                                        myRating: finalRating,
+                                        ratedAt: rDetails?.ratedAt,
+                                        badgesHtml: `${typeBadge}${hiddenBadge}`,
+                                        metaItems: seasonMeta,
+                                        footerLeftHtml: watchedDateStr,
+                                        actionHtml: seasonActions,
+                                        borderClass: cardBorder,
+                                        hideShowEyebrow: true
+                                    });
                                 }).join('') : `<div class="card p-8 rounded-xl border border-gray-800 text-center text-gray-400 text-sm">No episodes match the "${filterState}" filter.</div>`;
 
                                 mount.innerHTML = `${headerHtml}<div class="space-y-4">${cardsHtml}</div>`;
@@ -6133,7 +6421,7 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                             const data = isMovie ? (item.movie || {}) : (item.episode || {});
                             const itemTitle = data.title || data.name || 'Untitled';
                             const showTitle = item.show?.title || item.show?.name || data.show?.title || 'TV Show';
-                            const title = isMovie ? itemTitle : `${showTitle}: ${itemTitle}`;
+                            const title = isMovie ? itemTitle : (itemTitle.toLowerCase().startsWith(showTitle.toLowerCase() + ':') ? itemTitle : `${showTitle}: ${itemTitle}`);
                             const navId = (primaryDataSource === 'tmdb')
                                 ? (data.ids?.tmdb || data.ids?.trakt || data.id || item.id)
                                 : (data.ids?.trakt || data.id || data.ids?.tmdb || item.id);
@@ -6457,6 +6745,47 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
 
                         let actionBadge = `<span class="text-green-500 bg-green-900/20 border border-green-900/50 px-2 py-0.5 rounded shadow-sm"><i class="fa-solid fa-check mr-1"></i> Logged</span>`;
 
+                        if (type === 'episode') {
+                            const epAir = item.episode.air_date || item.episode.first_aired;
+                            const epAirSpan = epAir
+                                ? `<span id="hist-air-${item.id}"><i class="fa-regular fa-calendar mr-1 text-gray-500"></i>${new Date(epAir).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>`
+                                : `<span id="hist-air-${item.id}" class="hidden"></span>`;
+                            const histRuntimeInline = runtimeMins > 0
+                                ? `<span id="hist-runtime-${item.id}"><i class="fa-regular fa-clock mr-1 text-gray-500"></i>${Math.floor(runtimeMins/60) > 0 ? `${Math.floor(runtimeMins/60)}h ` : ''}${runtimeMins%60}m</span>`
+                                : `<span id="hist-runtime-${item.id}"></span>`;
+                            const histMeta = [
+                                epAirSpan,
+                                histRuntimeInline,
+                                `<span><i class="fa-regular fa-calendar-check mr-1 text-[var(--primary)]"></i>${timeStr}</span>`
+                            ];
+                            const histActions = `
+                                <button class="text-xs bg-gray-800 text-yellow-400 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl hover:bg-yellow-500 hover:text-black transition shadow border border-gray-700 hover:border-yellow-500 flex items-center justify-center" onclick="event.stopPropagation(); window.openQuickRate('${navId}', '${type}', '${((item.show?.title || 'TV Show') + ': ' + epTitle).replace(/'/g, "\\'").replace(/"/g, '&quot;')}', true)" title="Edit Rating"><i class="fa-solid fa-star"></i></button>
+                                <button class="text-xs bg-red-900/20 text-red-400 px-2.5 py-1.5 md:px-3 md:py-2 rounded-xl hover:bg-red-600 hover:text-white transition shadow border border-red-900/30 hover:border-red-600 flex items-center justify-center" onclick="event.stopPropagation(); window.deleteHistoryItem('${item.id}', '${navId}', '${type}', this)" title="Delete"><i class="fa-solid fa-trash"></i></button>`;
+
+                            return `
+                            ${headerHtml}
+                            ${window.renderEpisodeCard(item.episode, {
+                                variant: 'row',
+                                show: item.show,
+                                season: seasonStr,
+                                number: epStr,
+                                title: epTitle,
+                                overview: item.episode.overview || '',
+                                overviewId: `hist-overview-${item.id}`,
+                                img: img,
+                                imgId: `hist-img-${item.id}`,
+                                navHash: navHash,
+                                tmdbRating: item.episode.rating || item.episode.vote_average || 0,
+                                myRating: myRating,
+                                ratedAt: trueRatedAt,
+                                metaItems: histMeta,
+                                footerLeftHtml: `<span class="text-[10px] text-green-400 bg-green-900/20 px-2 py-0.5 rounded border border-green-800/50 inline-flex items-center shadow-sm"><i class="fa-solid fa-check mr-1"></i> Logged</span>`,
+                                actionHtml: histActions,
+                                hoverActionsOnly: false,
+                                cardClass: 'mb-2'
+                            })}`;
+                        }
+
                         return `
                         ${headerHtml}
                         <div class="card card-horizontal p-3 rounded-xl flex items-start sm:items-center gap-3 md:gap-5 hover:bg-[var(--card)] border border-gray-200 dark:border-gray-800 hover:border-gray-500 transition group relative animate-fade bg-[var(--card)]/60 mb-2 shadow-md hover:shadow-sm cursor-pointer" onclick="location.hash='${navHash}'">
@@ -6530,13 +6859,27 @@ const runtimeStr = item.runtime ? (hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`) : 
                             }, 150);
                         }
 
+                        const overviewEl = document.getElementById(`hist-overview-${itemId}`);
+                        if (overviewEl && displayImageObj && displayImageObj.overview) {
+                            overviewEl.textContent = displayImageObj.overview;
+                            overviewEl.classList.remove('hidden');
+                        }
+                        const airEl = document.getElementById(`hist-air-${itemId}`);
+                        if (airEl && displayImageObj && (displayImageObj.air_date || displayImageObj.first_aired)) {
+                            const dStr = displayImageObj.air_date || displayImageObj.first_aired;
+                            airEl.innerHTML = `<i class="fa-regular fa-calendar mr-1 text-gray-500"></i>${new Date(dStr).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+                            airEl.classList.remove('hidden');
+                        }
+
                         // Update missing movie runtime length badge once TMDB fetches metadata
                         const runtimeEl = document.getElementById(`hist-runtime-${itemId}`);
                         if (runtimeEl && displayImageObj && displayImageObj.runtime) {
                             const mins = parseInt(displayImageObj.runtime) || 0;
                             const hrs = Math.floor(mins / 60);
                             const formattedRuntime = hrs > 0 ? `${hrs}h ${mins % 60}m` : `${mins}m`;
-                            runtimeEl.innerHTML = `<span class="bg-gray-800 text-gray-300 px-2 py-0.5 rounded shadow-sm border border-gray-700"><i class="fa-solid fa-stopwatch opacity-50 mr-1 text-yellow-500"></i> ${formattedRuntime}</span>`;
+                            runtimeEl.innerHTML = rawItem.type === 'episode'
+                                ? `<i class="fa-regular fa-clock mr-1 text-gray-500"></i>${formattedRuntime}`
+                                : `<span class="bg-gray-800 text-gray-300 px-2 py-0.5 rounded shadow-sm border border-gray-700"><i class="fa-solid fa-stopwatch opacity-50 mr-1 text-yellow-500"></i> ${formattedRuntime}</span>`;
                             
                             // Dynamically recalculate and update the daily total header
                             const dStr = new Date(rawItem.watched_at).toLocaleDateString();
