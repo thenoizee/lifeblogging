@@ -2,6 +2,16 @@
 
 export const changelogData = [
     {
+    version: "v18.45.0-alpha",
+    date: "2026-12-29",
+    changes: [
+        "In NoteTrackr (Color-Coded Nested Folders, Breadcrumbs, Floating Pill Toolbar, Reading Mode & Templates): Added nested color-coded folders persisted in localStorage (notetrackr_folders) with a folder explorer sidebar (#folder-tree) in the Device Notes drawer (createFolderPrompt(), deleteFolderPrompt(), cycleFolderColor(), toggleFolderCollapse(), toggleAllNoteFolders()), plus quick-control buttons (+ Folder, Sort by Modified/Created/Title via cycleHistorySort(), and Collapse/Expand All); added an Obsidian-inspired breadcrumb bar (#note-breadcrumbs) with Back/Forward note history arrows (navNoteHistory()), clickable folder segments (openFolderFromBreadcrumb()), and an inline folder mover (assignCurrentNoteFolder()); replaced the editor sub-bar with a collapsible Floating Pill Formatting Toolbar (#floating-pill-toolbar) featuring H2, H3, Bold, Italic, Strikethrough, Highlight (==), Inline Code, [[Wikilink]], Callout (> [!NOTE]), Checklist, Toggle Checkbox, Bullet, Table, Timestamp, Copy, Export .md, and Focus/Zen Mode (toggleZenMode()); added a Read / Edit mode toggle (toggleReadMode(), renderMarkdownReader(), #note-reader) with interactive markdown checkboxes (toggleReaderCheckbox()); and added a Templates menu (#template-menu, applyNoteTemplate()) for Daily Diary, Meeting Notes, Project Brief, and Weekly Review.",
+        "In JournalTrackr (Floating Pill Formatting Toolbar & Reading Mode): Upgraded #editor-toolbar inside #editor-toolbar-wrap into a collapsible Floating Pill Formatting Toolbar with H2, H3, Highlight (==), Callout (> [!NOTE]), Table, [[Wiki-Link]], and Timestamp buttons; and updated #toggle-preview-btn into a Read / Edit mode toggle that hides the formatting toolbar in Reading Mode and renders ==highlight== and [[wikilink]] syntax.",
+        "In TaskTrackr (Sidebar Quick-Control Strip): Added #sidebar-quick-strip at the top of #project-sidebar pairing a primary New Task button with compact controls for New List (openProjectModal()), Cycle Sort Order (cycleSidebarSort()), and Collapse / Expand All Lists (toggleAllSidebarGroups() updating window.collapsedProjectFolders and re-rendering the sidebar) with overflow-x-hidden on #sidebar-list to prevent horizontal scrolling.",
+        "In LinkTrackr (Color-Coded Folder Icons): Updated folderIconHtml() with OBSIDIAN_FOLDER_PALETTE and getDeterministicFolderColor() so folders without an explicit custom color automatically display distinct color-coded folder icons across the tree and breadcrumbs. Bumped www/version.js to v18.45.0-alpha."
+    ]
+},
+    {
     version: "v18.44.0-alpha",
     date: "2026-12-28",
     changes: [
