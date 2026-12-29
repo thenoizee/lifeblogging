@@ -1197,6 +1197,7 @@
                                 <option value="all">All Pots</option>
                             </select>
                             <span id="portfolio-gain-pill" class="text-xs font-bold px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300" title="Profit &amp; Loss: Current Value minus Cost Basis">P&amp;L: $0</span>
+                            <span id="portfolio-ocf-pill" class="hidden text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300" title="Weighted Average OCF &amp; Estimated Annual Fee"></span>
                             <button onclick="syncFundLivePrices()" class="text-xs font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 px-3 py-1.5 rounded-xl transition-colors flex items-center gap-1" title="Check live market prices and preview changes"><i class="fa-solid fa-magnifying-glass-dollar"></i> Check Live Prices</button>
                             <button onclick="openCashHoldingModal()" class="text-xs font-bold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 px-3 py-1.5 rounded-xl transition-colors">+ Add Cash</button>
                             <button onclick="openFundModal()" class="text-xs font-bold bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/30 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 px-3 py-1.5 rounded-xl transition-colors">+ Add Fund / Position</button>
@@ -2710,7 +2711,7 @@
                             <p class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Fund Identity &amp; Classification</p>
                             <div class="grid grid-cols-3 gap-2">
                                 <div class="input-group col-span-2">
-                                    <label class="!text-[11px]">Fund Name</label>
+                                    <label class="!text-[11px]">Used Name <span class="text-[10px] font-normal text-gray-400">(yours)</span></label>
                                     <input type="text" id="fund-name" placeholder="e.g. FTSE Global All Cap" class="!py-1.5 !px-2 text-xs">
                                 </div>
                                 <div class="input-group">
@@ -2720,6 +2721,10 @@
                                         <button type="button" id="fund-fetch-price-btn" onclick="fetchSingleFundPrice()" class="px-2 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold shrink-0 transition-colors flex items-center gap-1" title="Lookup fund details &amp; live price from API"><i class="fa-solid fa-wand-magic-sparkles"></i><span>Pull</span></button>
                                     </div>
                                 </div>
+                            </div>
+                            <div class="input-group">
+                                <label class="!text-[11px]">Official Name <span class="text-[10px] font-normal text-gray-400">(from API / Exchange)</span></label>
+                                <input type="text" id="fund-official-name" placeholder="Auto-filled from API / exchange on Pull" class="!py-1.5 !px-2 text-xs">
                             </div>
                             <div class="grid grid-cols-2 gap-2">
                                 <div class="input-group">
@@ -2776,6 +2781,10 @@
                                 </div>
                             </div>
                             <input type="hidden" id="fund-price-updated-at" value="">
+                            <input type="hidden" id="fund-exchange-name" value="">
+                            <input type="hidden" id="fund-native-currency" value="">
+                            <input type="hidden" id="fund-price-currency" value="">
+                            <input type="hidden" id="fund-market-time" value="">
                             <div class="grid grid-cols-3 gap-2">
                                 <div class="input-group">
                                     <label class="!text-[11px]">Unit Price</label>
@@ -8076,6 +8085,31 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
                 gainPill.className = `text-xs font-bold px-2.5 py-1 rounded-full ${pos ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-400'}`;
             }
 
+            const ocfPill = document.getElementById('portfolio-ocf-pill');
+            if (ocfPill) {
+                let ocfValSum = 0;
+                let annualFeeSum = 0;
+                filteredHoldings.forEach(h => {
+                    if (h.isCash) return;
+                    const val = parseFloat(h.value) || 0;
+                    if (val <= 0) return;
+                    const linkedFund = h.fundId ? funds.find(f => f.id === h.fundId) : null;
+                    const ocfPct = parseFloat(linkedFund?.ocf ?? h.ocf) || 0;
+                    if (ocfPct > 0) {
+                        ocfValSum += val;
+                        annualFeeSum += val * (ocfPct / 100);
+                    }
+                });
+                if (ocfValSum > 0) {
+                    const blendedOcf = (annualFeeSum / ocfValSum) * 100;
+                    ocfPill.textContent = `OCF: ${blendedOcf.toFixed(2)}% (~${currency}${annualFeeSum.toFixed(0)}/yr)`;
+                    ocfPill.title = `Weighted Avg OCF across ${currency}${ocfValSum.toLocaleString('en-US', {maximumFractionDigits: 0})} of holdings with OCF`;
+                    ocfPill.classList.remove('hidden');
+                } else {
+                    ocfPill.classList.add('hidden');
+                }
+            }
+
             if (!filteredHoldings.length) {
                 list.innerHTML = `
                     <div class="text-center py-8 bg-gray-50 dark:bg-gray-900/30 rounded-2xl border border-dashed border-gray-200 dark:border-gray-700">
@@ -10261,7 +10295,7 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
         };
 
         const API_LOCKED_FUND_FIELDS = [
-            { id: 'fund-name', kind: 'input' },
+            { id: 'fund-official-name', kind: 'input' },
             { id: 'fund-type', kind: 'select' },
             { id: 'fund-class', kind: 'select' },
             { id: 'fund-isin', kind: 'input' },
@@ -10316,6 +10350,18 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
                 const ocfEl = document.getElementById('fund-ocf');
                 if (ocfEl) ocfEl.value = d.ocfPct;
             }
+            if (checked.has('officialName') && d.officialName) {
+                const offEl = document.getElementById('fund-official-name');
+                if (offEl) offEl.value = d.officialName;
+            }
+            const exEl = document.getElementById('fund-exchange-name');
+            if (exEl && d.exchangeName) exEl.value = d.exchangeName;
+            const natCcyEl = document.getElementById('fund-native-currency');
+            if (natCcyEl && d.nativeCurrency) natCcyEl.value = d.nativeCurrency;
+            const prCcyEl = document.getElementById('fund-price-currency');
+            if (prCcyEl && d.priceCurrency) prCcyEl.value = d.priceCurrency;
+            const mktEl = document.getElementById('fund-market-time');
+            if (mktEl && d.marketTime) mktEl.value = String(d.marketTime);
             if (checked.has('name') && d.name) {
                 document.getElementById('fund-name').value = d.name;
             }
@@ -10378,6 +10424,7 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
                     ticker: resolvedTicker,
                     isin: resolvedIsin,
                     ocfPct: resolvedOcf,
+                    officialName: inferred.name,
                     name: inferred.name,
                     fundType: inferred.fundType,
                     assetClass: inferred.assetClass,
@@ -10385,12 +10432,15 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
                     minimalAmt: inferred.minimalAmt,
                     wholeUnits: inferred.wholeUnits,
                     exchangeName: q.exchangeName || '',
+                    nativeCurrency: q.currency || '',
                     priceCurrency: q.targetCurrency || q.currency || targetCcy,
+                    marketTime: q.marketTime || null,
                     fxNote: (q.fxRate && q.fxRate !== 1) ? `Converted from ${q.currency} ${Number(q.price).toFixed(2)}` : '',
                     fetchedIso
                 };
 
                 const curName = document.getElementById('fund-name')?.value.trim() || '';
+                const curOfficialName = document.getElementById('fund-official-name')?.value.trim() || '';
                 const curTicker = raw;
                 const curIsin = document.getElementById('fund-isin')?.value.trim().toUpperCase() || '';
                 const curOcf = parseFloat(document.getElementById('fund-ocf')?.value);
@@ -10414,7 +10464,8 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
                 const norm = (v) => String(v || '').trim().toLowerCase();
 
                 const rows = [
-                    { key: 'name', label: 'Fund Name', cur: curName || '—', next: inferred.name, isNew: !curName, isMatch: Boolean(curName) && norm(curName) === norm(inferred.name) },
+                    { key: 'officialName', label: 'Official Name (API / Exchange)', cur: curOfficialName || '—', next: inferred.name, isNew: !curOfficialName, isMatch: Boolean(curOfficialName) && norm(curOfficialName) === norm(inferred.name) },
+                    ...(!curName ? [{ key: 'name', label: 'Used Name (Pre-fill blank)', cur: '—', next: inferred.name, isNew: true, isMatch: false }] : []),
                     { key: 'unitPrice', label: 'Live Unit Price', cur: curPriceStr, next: nextPriceStr, isNew: curPrice <= 0, isMatch: curPrice > 0 && curPriceStr === nextPriceStr },
                     ...(resolvedTicker !== curTicker ? [{ key: 'ticker', label: 'Exchange Ticker', cur: curTicker || '—', next: resolvedTicker, isNew: !curTicker, isMatch: Boolean(curTicker) && norm(curTicker) === norm(resolvedTicker) }] : []),
                     ...(resolvedIsin ? [{ key: 'isin', label: 'ISIN', cur: curIsin || '—', next: resolvedIsin, isNew: !curIsin, isMatch: Boolean(curIsin) && norm(curIsin) === norm(resolvedIsin) }] : []),
@@ -10588,7 +10639,11 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
                     fundUpdates.push({
                         id: f.id,
                         name: f.name || t,
+                        officialName: (q.longName || q.shortName || '').trim(),
                         ticker: q.symbol || t,
+                        exchangeName: q.exchangeName || '',
+                        nativeCurrency: q.currency || '',
+                        marketTime: q.marketTime || null,
                         oldPrice,
                         newPrice,
                         oldOcf,
@@ -10757,6 +10812,12 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
                         priceUpdatedAt: stagedLivePrices.nowIso,
                         apiSynced: true
                     };
+                    if (u.officialName && u.officialName !== (f.officialName || '')) {
+                        fundPatch.officialName = u.officialName;
+                    }
+                    if (u.exchangeName) fundPatch.exchangeName = u.exchangeName;
+                    if (u.nativeCurrency) fundPatch.nativeCurrency = u.nativeCurrency;
+                    if (u.marketTime) fundPatch.marketTime = u.marketTime;
                     const changes = [];
                     const summaryParts = [];
                     if (Math.abs((parseFloat(u.oldPrice) || 0) - u.newPrice) >= 0.0001) {
@@ -11353,7 +11414,7 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
             const matchesSearch = (obj, pot) => {
                 if (!searchQuery) return true;
                 const hay = [
-                    obj.name, obj.ticker, obj.isin, obj.notes, obj.fundType,
+                    obj.name, obj.officialName, obj.ticker, obj.isin, obj.notes, obj.fundType,
                     pot?.service || obj.platform, pot?.type || obj.wrapperType, pot?.label
                 ].filter(Boolean).join(' ').toLowerCase();
                 return hay.includes(searchQuery);
@@ -11537,8 +11598,16 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
                     : '';
                 const wm = fundMetricsMap.get(f.id) || computeFundWasteMetrics(f);
                 const liveTs = formatLivePriceTimestamp(f.priceUpdatedAt);
+                const mktTs = f.marketTime ? formatLivePriceTimestamp(new Date(Number(f.marketTime) * 1000).toISOString()) : { short: '', full: '' };
+                const isPriceStale = Boolean(f.priceUpdatedAt && (Date.now() - new Date(f.priceUpdatedAt).getTime()) > 7 * 24 * 60 * 60 * 1000);
+                const fxHint = (f.nativeCurrency && f.priceCurrency && f.nativeCurrency !== f.priceCurrency) ? ` • ${f.nativeCurrency}→${f.priceCurrency}` : '';
+                const priceTitle = [
+                    mktTs.full ? `Market: ${mktTs.full}` : '',
+                    liveTs.full ? `Refreshed: ${liveTs.full}` : '',
+                    isPriceStale ? 'Over 7 days old — run Check Live Prices' : ''
+                ].filter(Boolean).join(' • ');
                 const priceCell = wm.unitPrice > 0
-                    ? `<span class="font-semibold text-gray-800 dark:text-gray-100">${currency}${wm.unitPrice.toFixed(2)}</span>${liveTs.short ? `<p class="text-[9px] text-emerald-600 dark:text-emerald-400 font-medium" title="Refreshed: ${escapeHtml(liveTs.full)}">Live • ${escapeHtml(liveTs.short)}</p>` : `<p class="text-[9px] text-gray-400">Manual</p>`}`
+                    ? `<span class="font-semibold text-gray-800 dark:text-gray-100">${currency}${wm.unitPrice.toFixed(2)}</span>${liveTs.short ? `<p class="text-[9px] ${isPriceStale ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-emerald-600 dark:text-emerald-400 font-medium'}" title="${escapeHtml(priceTitle)}">${isPriceStale ? 'Stale' : 'Live'} • ${escapeHtml(liveTs.short)}${escapeHtml(fxHint)}</p>` : `<p class="text-[9px] text-gray-400">Manual</p>`}`
                     : `<span class="text-gray-400">—</span>`;
 
                 const prevInfo = getFundPreviousMonthly(f);
@@ -11617,10 +11686,11 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
                             <div class="flex flex-wrap items-center gap-1.5">
                                 <p class="font-bold text-gray-900 dark:text-white">${escapeHtml(f.name)}</p>
                                 ${isPassive ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">Passive</span>` : ''}
-                                ${f.ticker ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300" ${f.isin ? `title="ISIN: ${escapeHtml(f.isin)}"` : ''}>${escapeHtml(f.ticker)}</span>` : ''}
+                                ${f.ticker ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300" title="${escapeHtml([f.exchangeName ? `Exchange: ${f.exchangeName}` : '', f.isin ? `ISIN: ${f.isin}` : ''].filter(Boolean).join(' • '))}">${escapeHtml(f.ticker)}${f.exchangeName ? ` <span class="opacity-60 font-semibold">· ${escapeHtml(f.exchangeName)}</span>` : ''}</span>` : ''}
                                 ${(f.isin && f.isin !== f.ticker) ? `<span class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-300">${escapeHtml(f.isin)}</span>` : ''}
                                 ${issuePill}
                             </div>
+                            ${(f.officialName && f.officialName.trim().toLowerCase() !== (f.name || '').trim().toLowerCase()) ? `<p class="text-[10px] text-gray-400 mt-0.5 truncate max-w-xs" title="Official API / Exchange Name: ${escapeHtml(f.officialName)}"><i class="fa-solid fa-building-columns text-[9px] mr-1 opacity-70"></i>${escapeHtml(f.officialName)}</p>` : ''}
                             ${f.notes ? `<p class="text-[10px] text-gray-400 mt-0.5">${escapeHtml(f.notes)}</p>` : ''}
                         </td>
                         ${platCol}
@@ -11944,6 +12014,8 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
             document.getElementById('fund-type').value = f ? (f.fundType || 'Index Fund') : 'Index Fund';
             document.getElementById('fund-class').value = f ? inferFundAssetClass(f) : 'equities';
             document.getElementById('fund-name').value = f ? (f.name || '') : '';
+            const officialNameEl = document.getElementById('fund-official-name');
+            if (officialNameEl) officialNameEl.value = f ? (f.officialName || '') : '';
             document.getElementById('fund-ticker').value = f ? (f.ticker || '') : '';
             const isinEl = document.getElementById('fund-isin');
             if (isinEl) isinEl.value = f ? (f.isin || '') : '';
@@ -11952,6 +12024,14 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
             document.getElementById('fund-unit-price').value = f && f.unitPrice ? f.unitPrice : '';
             const tsInput = document.getElementById('fund-price-updated-at');
             if (tsInput) tsInput.value = f ? (f.priceUpdatedAt || '') : '';
+            const exInput = document.getElementById('fund-exchange-name');
+            if (exInput) exInput.value = f ? (f.exchangeName || '') : '';
+            const natCcyInput = document.getElementById('fund-native-currency');
+            if (natCcyInput) natCcyInput.value = f ? (f.nativeCurrency || '') : '';
+            const prCcyInput = document.getElementById('fund-price-currency');
+            if (prCcyInput) prCcyInput.value = f ? (f.priceCurrency || '') : '';
+            const mktInput = document.getElementById('fund-market-time');
+            if (mktInput) mktInput.value = f && f.marketTime ? String(f.marketTime) : '';
             const tsLabel = document.getElementById('fund-price-updated-label');
             const fmtTs = formatLivePriceTimestamp(f?.priceUpdatedAt);
             if (tsLabel) {
@@ -12074,11 +12154,16 @@ window.openDepositModal = (potId, potName, type = 'deposit', potType = 'person',
                 fundType: document.getElementById('fund-type').value,
                 assetClass: document.getElementById('fund-class').value || 'equities',
                 name,
+                officialName: document.getElementById('fund-official-name')?.value.trim() || '',
                 ticker: document.getElementById('fund-ticker').value.trim().toUpperCase(),
                 isin: document.getElementById('fund-isin')?.value.trim().toUpperCase() || '',
                 ocf: parseFloat(document.getElementById('fund-ocf')?.value) || 0,
                 unitPrice: parseFloat(document.getElementById('fund-unit-price').value) || 0,
                 priceUpdatedAt: document.getElementById('fund-price-updated-at')?.value || '',
+                exchangeName: document.getElementById('fund-exchange-name')?.value.trim() || '',
+                nativeCurrency: document.getElementById('fund-native-currency')?.value.trim().toUpperCase() || '',
+                priceCurrency: document.getElementById('fund-price-currency')?.value.trim().toUpperCase() || '',
+                marketTime: parseInt(document.getElementById('fund-market-time')?.value, 10) || null,
                 wholeUnits: document.getElementById('fund-whole-units').value || 'auto',
                 minOrder: parseFloat(document.getElementById('fund-min-order').value) || 0,
                 minimalAmt: document.getElementById('fund-minimal').value,

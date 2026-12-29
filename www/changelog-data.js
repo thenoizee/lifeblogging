@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.46.0-alpha",
+    date: "2026-12-29",
+    changes: [
+        "In MoneyManagr (Separate Used vs Official Fund Names, API Metadata Persistence, Weighted Portfolio OCF & Stale Price Cue): Split fund naming in www/moneymanagr/index.html into Used Name (#fund-name, your custom label, unlocked from API_LOCKED_FUND_FIELDS so it is never locked or overwritten on Pull) and Official Name (#fund-official-name, f.officialName, locked by API sync and populated from the quote API's longName/shortName, pre-filling Used Name only when blank and displayed as a subtitle in renderFunds() when it differs from Used Name); included officialName in matchesSearch() so funds are searchable by both names; persisted exchangeName, nativeCurrency, priceCurrency, and marketTime from financeQuoteProxy during both single-fund Pull (fetchSingleFundPrice(), applyTickerLookupDetails(), saveFund()) and batch live-price sync (syncFundLivePrices(), applyCheckedLivePrices()), surfacing the exchange next to the ticker badge (e.g. · LSE) and native-to-target FX conversion plus Market/Refreshed timestamps in the price cell tooltip; added a #portfolio-ocf-pill badge in Investment Holdings (renderHoldingsAndAllocation()) showing the value-weighted blended OCF % and estimated annual fee drag across non-cash holdings with OCF; highlighted live prices older than 7 days with a Stale amber indicator in the Funds table; and restored the truncated openSplitModal() / calculateSplitPreview() block. Bumped www/version.js to v18.46.0-alpha."
+    ]
+},
+    {
     version: "v18.45.0-alpha",
     date: "2026-12-29",
     changes: [
