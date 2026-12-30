@@ -2,6 +2,16 @@
 
 export const changelogData = [
     {
+    version: "v18.48.0-alpha",
+    date: "2026-12-30",
+    changes: [
+        "In TaskTrackr: Baked VehicleManagr reminders (fetchVehicleManagrReminders()) into TaskTrackr as view-only lists grouped under a VehicleManagr sidebar section with one sub-list per active vehicle, surfacing MOT, Road Tax, and Insurance deadlines, service-interval overdue alerts, and low/critical tyre tread warnings.",
+        "In TaskTrackr: Baked PlantTrackr care reminders (fetchPlantTrackrReminders()) into TaskTrackr as view-only lists grouped by Space/Location under a PlantTrackr sidebar section, computing watering (including snoozes and soil/pot/light/humidity modifiers), fertilizing, progress, misting, pruning, mulching, and repotting schedules.",
+        "In TaskTrackr: Baked PetManagr reminders (fetchPetManagrReminders()) into TaskTrackr as view-only lists grouped per pet under a PetManagr sidebar section, surfacing recurring treatment schedules and unresolved event follow-up due dates.",
+        "In TaskTrackr: Added VehicleManagr, PlantTrackr, and PetManagr source toggles to Settings & Integrations (visibleSources), integrated their lists into Overview Quick Views, Calendar Presets, and the Overview Calendar grid (getAvailableOverviewCalendars(), renderOverview()), and enforced view-only guards (isReadOnlyTask(), isReadOnlyProject()) with direct links to each source app. Bumped www/version.js to v18.48.0-alpha."
+    ]
+},
+    {
     version: "v18.47.0-alpha",
     date: "2026-12-29",
     changes: [

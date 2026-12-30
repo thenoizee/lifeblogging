@@ -1315,7 +1315,7 @@ window.addEventListener('WidgetAction', (e) => {
                 calendarPresets: currentState.calendarPresets,
                 activeCalendarPresets: currentState.activeCalendarPresets
             });
-            if (s.visibleSources) currentState.visibleSources = s.visibleSources;
+            if (s.visibleSources) currentState.visibleSources = { ticktick: true, google: true, google_calendar: true, tasktrackr: true, vehiclemanagr: true, planttrackr: true, petmanagr: true, ...s.visibleSources };
             if (s.projectIds) currentState.projectIds = s.projectIds;
             if (Array.isArray(s.overviewHiddenCalendars)) {
                 currentState.overviewHiddenCalendars = s.overviewHiddenCalendars;
@@ -1388,7 +1388,7 @@ window.addEventListener('WidgetAction', (e) => {
             } catch (e) {
                 // QuotaExceededError fallback: drop re-fetchable GCal events so user tasks are never lost
                 try {
-                    const essential = stripTransient(cache.filter(t => t.source !== 'google_calendar' && t.kind !== 'google_calendar'));
+                    const essential = stripTransient(cache.filter(t => !isReadOnlyTask(t)));
                     localStorage.setItem('ticktrackr_tasks', JSON.stringify(essential));
                 } catch (e2) {
                     console.error("Error saving task cache:", e2);
@@ -1538,7 +1538,10 @@ window.addEventListener('WidgetAction', (e) => {
                 ticktick: true,
                 google: true,
                 google_calendar: true,
-                tasktrackr: true
+                tasktrackr: true,
+                vehiclemanagr: true,
+                planttrackr: true,
+                petmanagr: true
             }
         };
         try {
@@ -1767,7 +1770,10 @@ window.openConnectionsModal = () => {
     const taskSources = [
         { key: 'tasktrackr', label: 'Local Database', icon: 'fa-solid fa-hard-drive', color: 'text-green-500' },
         { key: 'ticktick',   label: 'TickTick Sync',   icon: 'fa-solid fa-check',        color: 'text-orange-400' },
-        { key: 'google',     label: 'Google Tasks', icon: 'fa-brands fa-google',    color: 'text-blue-500' }
+        { key: 'google',     label: 'Google Tasks', icon: 'fa-brands fa-google',    color: 'text-blue-500' },
+        { key: 'vehiclemanagr', label: 'VehicleManagr', icon: 'fa-solid fa-car',     color: 'text-amber-500' },
+        { key: 'planttrackr',   label: 'PlantTrackr',   icon: 'fa-solid fa-seedling', color: 'text-emerald-500' },
+        { key: 'petmanagr',     label: 'PetManagr',     icon: 'fa-solid fa-paw',      color: 'text-rose-500' }
     ];
     const calSources = [
         { key: 'google_calendar', label: 'Show Calendar Events', icon: 'fa-regular fa-calendar', color: 'text-red-500' }
@@ -2027,7 +2033,7 @@ window.importGoogleTakeout = (event) => {
                         <option value="inbox">📥 Merge everything into Inbox</option>
                         <optgroup label="Your Existing Lists">`;
             Object.entries(projectMap).forEach(([id, p]) => {
-                if (!p.isInbox && id !== 'google_calendar') {
+                if (!p.isInbox && !isReadOnlyProject(id)) {
                     opts += `<option value="${id}">${escapeHtml(p.name)}</option>`;
                 }
             });
@@ -2859,6 +2865,498 @@ const fetchGoogleData = async () => {
     return { projects: gProjects, tasks: gTasks, calProjects };
 };
 
+const isReadOnlyTask = (t) => !!(t && (t.source === 'google_calendar' || t.kind === 'google_calendar' || t.source === 'vehiclemanagr' || t.kind === 'vehicle_reminder' || t.source === 'planttrackr' || t.kind === 'plant_reminder' || t.source === 'petmanagr' || t.kind === 'pet_reminder' || t.readOnly === true));
+const isReadOnlyProject = (pid) => {
+    const p = projectMap[pid];
+    return !!(pid === 'google_calendar' || pid === 'vehiclemanagr' || pid === 'planttrackr' || pid === 'petmanagr' || (p && (p.readOnly || p.kind === 'google_calendar' || p.kind === 'google_calendar_list' || p.kind === 'vehicle_group' || p.kind === 'vehicle_list' || p.kind === 'plant_group' || p.kind === 'plant_list' || p.kind === 'pet_group' || p.kind === 'pet_list')));
+};
+
+const fetchVehicleManagrReminders = async (uid) => {
+    if (!uid) return { projects: {}, tasks: [] };
+    try {
+        const [vSnap, prefsSnap] = await Promise.all([
+            getDocs(query(collection(db, 'users', uid, 'vehicles'), orderBy('createdAt', 'asc'))),
+            getDoc(doc(db, 'users', uid, 'settings', 'preferences'))
+        ]);
+        const prefs = prefsSnap.exists() ? prefsSnap.data() : {};
+        const svcInterval = parseInt(prefs.serviceInterval, 10) || 10000;
+        const dUnit = prefs.distanceUnit || 'mi';
+        const activeVehicles = vSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(v => !v.isArchived);
+        if (activeVehicles.length === 0) return { projects: {}, tasks: [] };
+
+        const vmProjects = {
+            vehiclemanagr: {
+                id: 'vehiclemanagr',
+                name: 'VehicleManagr',
+                kind: 'vehicle_group',
+                color: '#f59e0b',
+                readOnly: true
+            }
+        };
+        const vmTasks = [];
+        const todayKey = formatLocalDateKey(new Date());
+        const todayIso = `${todayKey}T00:00:00`;
+        const now = new Date();
+
+        await Promise.all(activeVehicles.map(async (v) => {
+            const listId = `vm_vehicle_${v.id}`;
+            const vName = v.name || 'Vehicle';
+            vmProjects[listId] = {
+                id: listId,
+                name: vName,
+                kind: 'vehicle_list',
+                color: '#f59e0b',
+                parentId: 'vehiclemanagr',
+                readOnly: true
+            };
+
+            let allHistory = [];
+            try {
+                const hSnap = await getDocs(query(collection(db, 'users', uid, 'vehicles', v.id, 'history'), orderBy('date', 'desc')));
+                allHistory = hSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+            } catch (e) {
+                console.warn(`Failed to fetch history for vehicle ${v.id}`, e);
+            }
+
+            const getNum = (val) => parseFloat(val) || 0;
+            const validOdos = allHistory.map(h => getNum(h.odometer)).filter(o => o > 0);
+            const currentOdo = validOdos.length ? Math.max(...validOdos) : 0;
+
+            // 1. Statutory / Compliance Deadlines (MOT, Road Tax, Insurance)
+            const deadlines = [
+                { key: 'mot', label: 'MOT', date: v.motExpiry, isAuto: !!v.motIsAuto },
+                { key: 'tax', label: 'Road Tax', date: v.taxExpiry, isAuto: !!v.taxIsAuto },
+                { key: 'ins', label: 'Insurance', date: v.insuranceExpiry, isAuto: !!v.insuranceIsAuto }
+            ];
+            deadlines.forEach(item => {
+                if (!item.date) return;
+                const expDate = new Date(item.date);
+                if (isNaN(expDate.getTime())) return;
+                const diffDays = Math.ceil((expDate - now) / 86400000);
+                const dateKey = String(item.date).slice(0, 10);
+                const dueIso = `${dateKey}T00:00:00`;
+
+                let priority = 0;
+                let statusDesc = `Due in ${diffDays} day${diffDays === 1 ? '' : 's'}.`;
+                if (item.isAuto) {
+                    statusDesc = `Scheduled auto-renewal (${diffDays < 0 ? 'past date' : `in ${diffDays}d`}).`;
+                } else if (diffDays <= 0) {
+                    priority = 5;
+                    statusDesc = diffDays === 0 ? 'EXPIRES TODAY! Update or log renewal in VehicleManagr.' : `EXPIRED ${Math.abs(diffDays)} day${Math.abs(diffDays) === 1 ? '' : 's'} ago! Update or log renewal in VehicleManagr.`;
+                } else if (diffDays <= 14) {
+                    priority = 3;
+                } else if (diffDays <= 30) {
+                    priority = 1;
+                }
+
+                vmTasks.push({
+                    id: `vm_${v.id}_${item.key}`,
+                    title: `${item.label}${item.isAuto ? ' (Auto-renew)' : diffDays <= 0 ? ' EXPIRED' : ' Due'}`,
+                    content: `Vehicle: ${vName}\nExpiry Date: ${expDate.toLocaleDateString()}\n${statusDesc}`,
+                    projectId: listId,
+                    status: 0,
+                    priority,
+                    dueDate: dueIso,
+                    startDate: dueIso,
+                    isAllDay: true,
+                    source: 'vehiclemanagr',
+                    kind: 'vehicle_reminder',
+                    readOnly: true,
+                    vehicleId: v.id
+                });
+            });
+
+            // 2. Service Overdue
+            const lastSvc = allHistory.filter(d => d.type === 'service').sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+            if (lastSvc && getNum(lastSvc.odometer) > 0) {
+                const diff = currentOdo - getNum(lastSvc.odometer);
+                if (diff > svcInterval) {
+                    const overBy = (diff - svcInterval).toLocaleString();
+                    vmTasks.push({
+                        id: `vm_${v.id}_service`,
+                        title: `Service overdue by ${overBy} ${dUnit}`,
+                        content: `Vehicle: ${vName}\nCurrent Odometer: ${currentOdo.toLocaleString()} ${dUnit}\nLast Service: ${getNum(lastSvc.odometer).toLocaleString()} ${dUnit} (${new Date(lastSvc.date).toLocaleDateString()})\nService Interval: ${svcInterval.toLocaleString()} ${dUnit}`,
+                        projectId: listId,
+                        status: 0,
+                        priority: 5,
+                        dueDate: todayIso,
+                        startDate: todayIso,
+                        isAllDay: true,
+                        source: 'vehiclemanagr',
+                        kind: 'vehicle_reminder',
+                        readOnly: true,
+                        vehicleId: v.id
+                    });
+                }
+            }
+
+            // 3. Tyre Tread Alerts
+            const healthLogs = allHistory
+                .filter(d => d.type === 'health-check' && d.tread && ['fl', 'fr', 'rl', 'rr'].some(k => parseFloat(d.tread[k]) > 0))
+                .sort((a, b) => new Date(b.date) - new Date(a.date));
+            if (healthLogs.length > 0) {
+                const latest = healthLogs[0];
+                const vals = ['fl', 'fr', 'rl', 'rr'].map(k => parseFloat(latest.tread[k])).filter(n => !isNaN(n) && n > 0);
+                if (vals.length > 0) {
+                    const minTread = Math.min(...vals);
+                    if (minTread <= 2.5) {
+                        const isCritical = minTread <= 1.6;
+                        vmTasks.push({
+                            id: `vm_${v.id}_tread`,
+                            title: isCritical
+                                ? `Tyre tread below 1.6mm legal limit (${minTread.toFixed(1)}mm)`
+                                : `Tyre tread getting low (${minTread.toFixed(1)}mm)`,
+                            content: `Vehicle: ${vName}\nLowest Tread: ${minTread.toFixed(1)}mm (Legal limit: 1.6mm)\nLast Checked: ${new Date(latest.date).toLocaleDateString()}`,
+                            projectId: listId,
+                            status: 0,
+                            priority: isCritical ? 5 : 3,
+                            dueDate: todayIso,
+                            startDate: todayIso,
+                            isAllDay: true,
+                            source: 'vehiclemanagr',
+                            kind: 'vehicle_reminder',
+                            readOnly: true,
+                            vehicleId: v.id
+                        });
+                    }
+                }
+            }
+        }));
+
+        return { projects: vmProjects, tasks: vmTasks };
+    } catch (err) {
+        console.error('VehicleManagr Sync Error:', err);
+        return { projects: {}, tasks: [] };
+    }
+};
+
+const fetchPlantTrackrReminders = async (uid) => {
+    if (!uid) return { projects: {}, tasks: [] };
+    try {
+        const [pSnap, lSnap, locSnap] = await Promise.all([
+            getDocs(collection(db, 'users', uid, 'plants')),
+            getDocs(query(collection(db, 'users', uid, 'plant_logs'), orderBy('date', 'desc'))),
+            getDocs(collection(db, 'users', uid, 'plant_locations'))
+        ]);
+
+        const activePlants = pSnap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .filter(p => p.status !== 'dead' && p.status !== 'given_away');
+        if (activePlants.length === 0) return { projects: {}, tasks: [] };
+
+        const locations = locSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const locById = new Map(locations.map(l => [l.id, l]));
+
+        const logsByPlant = new Map();
+        lSnap.docs.forEach(d => {
+            const log = { id: d.id, ...d.data() };
+            if (!log.plantId) return;
+            if (!logsByPlant.has(log.plantId)) logsByPlant.set(log.plantId, []);
+            logsByPlant.get(log.plantId).push(log);
+        });
+
+        const ptProjects = {
+            planttrackr: {
+                id: 'planttrackr',
+                name: 'PlantTrackr',
+                kind: 'plant_group',
+                color: '#10b981',
+                readOnly: true
+            }
+        };
+        const ptTasks = [];
+        const now = new Date();
+        const toLocalIso = (d) => `${formatLocalDateKey(d)}T00:00:00`;
+
+        const ensureListForPlant = (plant) => {
+            const loc = plant.location ? locById.get(plant.location) : null;
+            const listId = loc ? `pt_loc_${loc.id}` : 'pt_loc_unassigned';
+            if (!ptProjects[listId]) {
+                ptProjects[listId] = {
+                    id: listId,
+                    name: loc ? (loc.name || 'Space') : 'General Plants',
+                    kind: 'plant_list',
+                    color: '#10b981',
+                    parentId: 'planttrackr',
+                    readOnly: true
+                };
+            }
+            return { listId, locObj: loc };
+        };
+
+        const addCareTask = (plant, listId, locName, typeKey, label, lastDate, freqDays) => {
+            const baseDate = lastDate ? new Date(lastDate) : new Date(plant.acquired || Date.now());
+            if (isNaN(baseDate.getTime())) return;
+            const due = new Date(baseDate);
+            due.setDate(due.getDate() + freqDays);
+            const diffDays = (now - baseDate) / 86400000;
+            const daysOverdue = Math.floor(diffDays - freqDays);
+            if (daysOverdue < -14) return; // Surface overdue, due today, and upcoming within 14 days
+
+            let priority = 0;
+            let statusLine = `Due in ${Math.abs(daysOverdue)} day${Math.abs(daysOverdue) === 1 ? '' : 's'}.`;
+            if (daysOverdue > 0) {
+                priority = 5;
+                statusLine = `${daysOverdue} day${daysOverdue === 1 ? '' : 's'} overdue!`;
+            } else if (daysOverdue === 0) {
+                priority = 3;
+                statusLine = 'Due today.';
+            } else if (daysOverdue >= -3) {
+                priority = 1;
+            }
+
+            const dueIso = toLocalIso(due);
+            ptTasks.push({
+                id: `pt_${plant.id}_${typeKey}`,
+                title: `${plant.name}: ${label}`,
+                content: `Plant: ${plant.name}${locName ? `\nSpace: ${locName}` : ''}\nCare: ${label} (every ${freqDays}d)\nStatus: ${statusLine}`,
+                projectId: listId,
+                status: 0,
+                priority,
+                dueDate: dueIso,
+                startDate: dueIso,
+                isAllDay: true,
+                source: 'planttrackr',
+                kind: 'plant_reminder',
+                readOnly: true,
+                plantId: plant.id
+            });
+        };
+
+        activePlants.forEach(plant => {
+            const isSick = plant.health && (plant.health.startsWith('sick') || plant.health === 'bad');
+            if (isSick) return;
+
+            const { listId, locObj } = ensureListForPlant(plant);
+            const locName = locObj ? locObj.name : '';
+            const plantLogs = logsByPlant.get(plant.id) || [];
+
+            // 1. Watering
+            if (plant.waterFreq) {
+                let isSnoozed = false;
+                let snoozeDate = null;
+                if (plant.snoozeUntil) {
+                    snoozeDate = typeof plant.snoozeUntil.toDate === 'function' ? plant.snoozeUntil.toDate() : new Date(plant.snoozeUntil);
+                    isSnoozed = !isNaN(snoozeDate.getTime()) && snoozeDate > now;
+                }
+
+                if (isSnoozed) {
+                    const daysUntil = Math.ceil((snoozeDate - now) / 86400000);
+                    if (daysUntil <= 14) {
+                        const dueIso = toLocalIso(snoozeDate);
+                        ptTasks.push({
+                            id: `pt_${plant.id}_water_snooze`,
+                            title: `${plant.name}: Snooze Ends (Water)`,
+                            content: `Plant: ${plant.name}${locName ? `\nSpace: ${locName}` : ''}\nSnoozed until ${snoozeDate.toLocaleDateString()}`,
+                            projectId: listId,
+                            status: 0,
+                            priority: 0,
+                            dueDate: dueIso,
+                            startDate: dueIso,
+                            isAllDay: true,
+                            source: 'planttrackr',
+                            kind: 'plant_reminder',
+                            readOnly: true,
+                            plantId: plant.id
+                        });
+                    }
+                } else {
+                    let freq = Number(plant.waterFreq);
+                    const isOutside = locObj && ['outside-exposed', 'outside-sheltered', 'patio', 'greenhouse'].includes(locObj.type);
+                    if (plant.soilType === 'well-draining' || plant.soilType === 'sandy' || plant.soilType === 'chalky') freq *= 0.75;
+                    if (plant.soilType === 'moisture-retaining' || plant.soilType === 'clay') freq *= 1.3;
+                    if (plant.potType === 'terracotta') freq *= 0.8;
+                    else if (plant.potType === 'ceramic') freq *= 1.1;
+                    else if (plant.potType === 'ground') freq *= 1.8;
+                    if (plant.potType !== 'ground' && plant.potSize) {
+                        if (plant.potSize <= 12) freq *= 0.8;
+                        else if (plant.potSize >= 35) freq *= 1.4;
+                        else if (plant.potSize >= 20) freq *= 1.2;
+                    }
+                    const finalLight = plant.light || (locObj ? locObj.light : 'medium');
+                    const finalHumidity = locObj ? locObj.humidity : 'medium';
+                    if (finalLight === 'high') freq *= (isOutside && plant.potType !== 'ground') ? 0.7 : 0.85;
+                    if (finalLight === 'low') freq *= 1.2;
+                    if (finalHumidity === 'high') freq *= 1.2;
+                    if (finalHumidity === 'low') freq *= 0.85;
+                    if (!isOutside) {
+                        if (plant.windowDist === 'windowsill') freq *= 0.8;
+                        if (plant.windowDist === 'far' || plant.windowDist === 'very-far') freq *= 1.1;
+                    }
+                    if (plant.hasSaucer && plant.potType !== 'ground') freq *= 1.15;
+                    freq = Math.max(1, Math.round(freq));
+
+                    const lastWater = plantLogs.find(l => l.type === 'Water');
+                    addCareTask(plant, listId, locName, 'water', 'Water', lastWater?.date, freq);
+                }
+            }
+
+            // 2. Fertilizing
+            if (plant.fertFreq && plant.fertEnabled !== false) {
+                const lastFert = plantLogs.find(l => l.type === 'Fertilize');
+                addCareTask(plant, listId, locName, 'fertilize', 'Fertilize', lastFert?.date, Number(plant.fertFreq));
+            }
+
+            // 3. Progress, Mist, Prune, Mulch, Repot
+            if (plant.progFreq) {
+                const lastProg = plantLogs.find(l => l.type === 'Progress' || l.type === 'Growth');
+                addCareTask(plant, listId, locName, 'progress', 'Progress Update', lastProg?.date, Number(plant.progFreq));
+            }
+            if (plant.mistFreq) {
+                const lastMist = plantLogs.find(l => l.type === 'Mist');
+                addCareTask(plant, listId, locName, 'mist', 'Mist', lastMist?.date, Number(plant.mistFreq));
+            }
+            if (plant.pruneFreq) {
+                const lastPrune = plantLogs.find(l => l.type === 'Prune');
+                addCareTask(plant, listId, locName, 'prune', 'Prune', lastPrune?.date, Number(plant.pruneFreq));
+            }
+            if (plant.mulchFreq) {
+                const lastMulch = plantLogs.find(l => l.type === 'Mulch');
+                addCareTask(plant, listId, locName, 'mulch', 'Mulch', lastMulch?.date, Number(plant.mulchFreq));
+            }
+            if (plant.repotFreq && plant.potType !== 'ground') {
+                const lastRepot = plantLogs.find(l => l.type === 'Repot');
+                addCareTask(plant, listId, locName, 'repot', 'Repot', lastRepot?.date, Number(plant.repotFreq));
+            }
+        });
+
+        return { projects: ptProjects, tasks: ptTasks };
+    } catch (err) {
+        console.error('PlantTrackr Sync Error:', err);
+        return { projects: {}, tasks: [] };
+    }
+};
+
+const fetchPetManagrReminders = async (uid) => {
+    if (!uid) return { projects: {}, tasks: [] };
+    try {
+        const [petsSnap, trSnap, evSnap] = await Promise.all([
+            getDocs(query(collection(db, 'users', uid, 'pets'), orderBy('name'))),
+            getDocs(query(collection(db, 'users', uid, 'pet_treatments'), orderBy('name'))),
+            getDocs(query(collection(db, 'users', uid, 'pet_events'), orderBy('date', 'desc')))
+        ]);
+
+        const pets = petsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (pets.length === 0) return { projects: {}, tasks: [] };
+
+        const treatments = trSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const events = evSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+        const pmProjects = {
+            petmanagr: {
+                id: 'petmanagr',
+                name: 'PetManagr',
+                kind: 'pet_group',
+                color: '#f43f5e',
+                readOnly: true
+            }
+        };
+        const pmTasks = [];
+        const now = new Date();
+        const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const parseLocal = (str) => {
+            if (!str) return null;
+            const clean = String(str).slice(0, 10);
+            const parts = clean.split('-').map(Number);
+            if (parts.length !== 3 || parts.some(isNaN)) return null;
+            return new Date(parts[0], parts[1] - 1, parts[2]);
+        };
+        const toLocalIso = (d) => `${formatLocalDateKey(d)}T00:00:00`;
+        const getPriority = (dueDate) => {
+            const dMid = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate());
+            const diffDays = Math.ceil((dMid - todayMidnight) / 86400000);
+            if (diffDays < 0) return 5;
+            if (diffDays === 0) return 3;
+            if (diffDays <= 7) return 1;
+            return 0;
+        };
+
+        pets.forEach(pet => {
+            const listId = `pm_pet_${pet.id}`;
+            const petName = pet.name || 'Pet';
+            pmProjects[listId] = {
+                id: listId,
+                name: petName,
+                kind: 'pet_list',
+                color: '#f43f5e',
+                parentId: 'petmanagr',
+                readOnly: true
+            };
+
+            // 1. Recurring Treatments
+            (pet.assignedTreatments || []).forEach(assigned => {
+                const treatment = treatments.find(t => t.id === assigned.treatmentId);
+                if (!treatment) return;
+                const lastEvent = events
+                    .filter(e => e.petId === pet.id && e.type === treatment.name)
+                    .sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+                const baseDate = lastEvent ? new Date(lastEvent.date) : parseLocal(assigned.startDate);
+                if (!baseDate || isNaN(baseDate.getTime())) return;
+                const freqDays = parseInt(treatment.frequencyDays, 10) || 30;
+                const nextDate = new Date(baseDate);
+                nextDate.setDate(nextDate.getDate() + freqDays);
+                const dueIso = toLocalIso(nextDate);
+
+                pmTasks.push({
+                    id: `pm_${pet.id}_tr_${treatment.id}`,
+                    title: `${treatment.name}`,
+                    content: `Pet: ${petName}\nTreatment: ${treatment.name} (every ${freqDays}d)\nDue: ${nextDate.toLocaleDateString()}`,
+                    projectId: listId,
+                    status: 0,
+                    priority: getPriority(nextDate),
+                    dueDate: dueIso,
+                    startDate: dueIso,
+                    isAllDay: true,
+                    source: 'petmanagr',
+                    kind: 'pet_reminder',
+                    readOnly: true,
+                    petId: pet.id
+                });
+            });
+        });
+
+        // 2. Follow-up Reminders from events with nextDueDate
+        const petById = new Map(pets.map(p => [p.id, p]));
+        events.forEach(e => {
+            if (!e.nextDueDate || !petById.has(e.petId)) return;
+            const dueDate = parseLocal(e.nextDueDate);
+            if (!dueDate) return;
+            const eventTime = new Date(e.date).getTime();
+            const resolvedByNewer = events.some(other =>
+                other.id !== e.id &&
+                other.petId === e.petId &&
+                other.type === e.type &&
+                new Date(other.date).getTime() > eventTime
+            );
+            if (resolvedByNewer) return;
+
+            const petName = petById.get(e.petId)?.name || e.petName || 'Pet';
+            const listId = `pm_pet_${e.petId}`;
+            const dueIso = toLocalIso(dueDate);
+            pmTasks.push({
+                id: `pm_${e.petId}_fu_${e.id}`,
+                title: `Follow up: ${e.type}`,
+                content: `Pet: ${petName}\nFollow-up for: ${e.type}${e.provider ? `\nProvider: ${e.provider}` : ''}\nDue: ${dueDate.toLocaleDateString()}`,
+                projectId: listId,
+                status: 0,
+                priority: getPriority(dueDate),
+                dueDate: dueIso,
+                startDate: dueIso,
+                isAllDay: true,
+                source: 'petmanagr',
+                kind: 'pet_reminder',
+                readOnly: true,
+                petId: e.petId
+            });
+        });
+
+        return { projects: pmProjects, tasks: pmTasks };
+    } catch (err) {
+        console.error('PetManagr Sync Error:', err);
+        return { projects: {}, tasks: [] };
+    }
+};
+
         const logTaskCompletion = async (task) => {
             if (!auth.currentUser) return;
             try { 
@@ -3016,7 +3514,7 @@ const fetchAllData = async () => {
             const lastSync = localStorage.getItem('tasktrackr_last_sync_v2');
             const syncTimestamp = new Date().toISOString();
 
-            const [projects, hSnaps, googleData, originSnaps, localSnaps] = await Promise.all([
+            const [projects, hSnaps, googleData, originSnaps, localSnaps, vehicleData, plantData, petData] = await Promise.all([
                 api('/project'),
                 currentUser
                     ? getDocs(collection(db, 'users', currentUser.uid, 'project_hierarchy')).catch(e => { console.error("Could not fetch hierarchy", e); return null; })
@@ -3030,7 +3528,16 @@ const fetchAllData = async () => {
                         ? getDocs(query(collection(db, 'users', currentUser.uid, 'local_tasks'), where('updated', '>=', new Date(lastSync))))
                         : getDocs(collection(db, 'users', currentUser.uid, 'local_tasks'))
                       ).catch(e => { console.error("Error fetching local_tasks:", e); return null; })
-                    : Promise.resolve(null)
+                    : Promise.resolve(null),
+                currentUser
+                    ? fetchVehicleManagrReminders(currentUser.uid)
+                    : Promise.resolve({ projects: {}, tasks: [] }),
+                currentUser
+                    ? fetchPlantTrackrReminders(currentUser.uid)
+                    : Promise.resolve({ projects: {}, tasks: [] }),
+                currentUser
+                    ? fetchPetManagrReminders(currentUser.uid)
+                    : Promise.resolve({ projects: {}, tasks: [] })
             ]);
 
             if (!projects && !currentUser) return;
@@ -3096,6 +3603,15 @@ const fetchAllData = async () => {
                 Object.assign(nextProjectMap, googleData.calProjects);
             }
             nextProjectMap['google_calendar'] = { id: 'google_calendar', name: 'Google Calendar', kind: 'google_calendar', color: '#EA4335' };
+            if (vehicleData && vehicleData.projects) {
+                Object.assign(nextProjectMap, vehicleData.projects);
+            }
+            if (plantData && plantData.projects) {
+                Object.assign(nextProjectMap, plantData.projects);
+            }
+            if (petData && petData.projects) {
+                Object.assign(nextProjectMap, petData.projects);
+            }
 
             // Mirror changed/new Google Tasks to Firebase for Records (non-blocking)
             if (currentUser && googleData.tasks.length > 0) {
@@ -3163,7 +3679,7 @@ const fetchAllData = async () => {
             projectMap = nextProjectMap;
             try { localStorage.setItem('tasktrackr_projects_cache', JSON.stringify(projectMap)); } catch(e) {}
 
-            allActiveTasks = [...allActiveTasks, ...googleData.tasks];
+            allActiveTasks = [...allActiveTasks, ...googleData.tasks, ...((vehicleData && vehicleData.tasks) ? vehicleData.tasks : []), ...((plantData && plantData.tasks) ? plantData.tasks : []), ...((petData && petData.tasks) ? petData.tasks : [])];
 
             // 3. Origins & Local Tasks
             let originsMap = new Set();
@@ -3207,7 +3723,7 @@ const fetchAllData = async () => {
                                 return;
                             }
 
-                            if (data.calendarId || data.kind === 'google_calendar' || data.source === 'google_calendar') {
+                            if (data.calendarId || data.kind === 'google_calendar' || data.source === 'google_calendar' || data.kind === 'vehicle_reminder' || data.source === 'vehiclemanagr' || data.kind === 'plant_reminder' || data.source === 'planttrackr' || data.kind === 'pet_reminder' || data.source === 'petmanagr') {
                                 deleteDoc(doc(db, 'users', currentUser.uid, 'local_tasks', docSnap.id)).catch(()=>{});
                                 return;
                             }
@@ -3397,8 +3913,8 @@ const formatTaskPayload = (task) => {
     
     console.log(`\n🔍 [FORMATTER] Processing Task Object:`, JSON.parse(JSON.stringify(task)));
 
-    if (task.projectId === 'google_calendar') {
-        // Omit Google Calendar IDs
+    if (task.projectId === 'google_calendar' || isReadOnlyProject(task.projectId)) {
+        // Omit read-only external IDs
     } else if (task.projectId === 'inbox') {
         // [FIX] Swap literal 'inbox' with the True Inbox ID to prevent the 'Unknown' database corruption
         const trueId = localStorage.getItem('ticktrackr_true_inbox_id');
@@ -3431,7 +3947,7 @@ const formatTaskPayload = (task) => {
        window.saveSidePaneChanges = async (field) => {
     if (!currentSidePaneTaskId) return;
     const task = taskCache.find(t => t.id === currentSidePaneTaskId);
-    if (!task || task.source === 'google_calendar' || task.kind === 'google_calendar') return;
+    if (!task || isReadOnlyTask(task)) return;
     
     let newValue;
     let oldValue;
@@ -3662,7 +4178,7 @@ const formatTaskPayload = (task) => {
     const tree = [];
     const lookup = {};
     Object.entries(projectMap).forEach(([id, p]) => {
-        if (id === inboxId || (id === 'google_calendar' && !currentState.visibleSources.google_calendar)) return;
+        if (id === inboxId || (id === 'google_calendar' && !currentState.visibleSources.google_calendar) || ((id === 'vehiclemanagr' || p.kind === 'vehicle_list') && !currentState.visibleSources.vehiclemanagr) || ((id === 'planttrackr' || p.kind === 'plant_list') && !currentState.visibleSources.planttrackr) || ((id === 'petmanagr' || p.kind === 'pet_list') && !currentState.visibleSources.petmanagr)) return;
         lookup[id] = { id, ...p, children: [] };
     });
     
@@ -3692,6 +4208,12 @@ const formatTaskPayload = (task) => {
             let projectIcon = proj.children.length > 0 ? 'fa-folder' : 'fa-circle';
             if (proj.kind === 'google_calendar') projectIcon = 'fa-brands fa-google';
             else if (proj.kind === 'google_calendar_list') projectIcon = 'fa-regular fa-calendar';
+            else if (proj.kind === 'vehicle_group') projectIcon = 'fa-solid fa-car';
+            else if (proj.kind === 'vehicle_list') projectIcon = 'fa-solid fa-car-side';
+            else if (proj.kind === 'plant_group') projectIcon = 'fa-solid fa-seedling';
+            else if (proj.kind === 'plant_list') projectIcon = 'fa-solid fa-leaf';
+            else if (proj.kind === 'pet_group') projectIcon = 'fa-solid fa-paw';
+            else if (proj.kind === 'pet_list') projectIcon = 'fa-solid fa-paw';
             
             treeHtml += `<div class="flex items-center w-full rounded-lg transition-colors ${currentState.projectId === proj.id ? 'bg-blue-50 dark:bg-gray-800' : 'hover:bg-gray-100 dark:hover:bg-gray-800/50'}" style="${paddingLeft}"
                              ondragover="event.preventDefault(); this.classList.add('bg-blue-100', 'dark:bg-blue-900/40', 'ring-2', 'ring-blue-500');"
@@ -3715,6 +4237,9 @@ const formatTaskPayload = (task) => {
     const getProjectServiceGroup = (proj) => {
         if (!proj) return 'ticktick';
         if (proj.kind === 'google_calendar' || proj.kind === 'google_calendar_list') return 'google_calendar';
+        if (proj.kind === 'vehicle_group' || proj.kind === 'vehicle_list') return 'vehiclemanagr';
+        if (proj.kind === 'plant_group' || proj.kind === 'plant_list') return 'planttrackr';
+        if (proj.kind === 'pet_group' || proj.kind === 'pet_list') return 'petmanagr';
         if (proj.kind === 'google_list' || proj.kind === 'google') return 'google_tasks';
         if (proj.kind === 'local_list' || String(proj.id || '').startsWith('local_proj_')) return 'local';
         return 'ticktick';
@@ -3724,10 +4249,13 @@ const formatTaskPayload = (task) => {
         { key: 'local', label: 'TaskTrackr', icon: 'fa-solid fa-bolt', colorClass: 'text-[var(--primary)]' },
         { key: 'ticktick', label: 'TickTick', icon: 'fa-solid fa-check', colorClass: 'text-orange-400' },
         { key: 'google_tasks', label: 'Google Tasks', icon: 'fa-brands fa-google', colorClass: 'text-blue-500' },
-        { key: 'google_calendar', label: 'Google Calendar', icon: 'fa-regular fa-calendar', colorClass: 'text-red-500' }
+        { key: 'google_calendar', label: 'Google Calendar', icon: 'fa-regular fa-calendar', colorClass: 'text-red-500' },
+        { key: 'vehiclemanagr', label: 'VehicleManagr', icon: 'fa-solid fa-car', colorClass: 'text-amber-500' },
+        { key: 'planttrackr', label: 'PlantTrackr', icon: 'fa-solid fa-seedling', colorClass: 'text-emerald-500' },
+        { key: 'petmanagr', label: 'PetManagr', icon: 'fa-solid fa-paw', colorClass: 'text-rose-500' }
     ];
 
-    const groupedTrees = { local: [], ticktick: [], google_tasks: [], google_calendar: [] };
+    const groupedTrees = { local: [], ticktick: [], google_tasks: [], google_calendar: [], vehiclemanagr: [], planttrackr: [], petmanagr: [] };
     tree.forEach(node => {
         const groupKey = getProjectServiceGroup(node);
         (groupedTrees[groupKey] || groupedTrees.ticktick).push(node);
@@ -3810,6 +4338,10 @@ const formatTaskPayload = (task) => {
             e.preventDefault();
             e.stopPropagation();
             e.currentTarget.classList.remove('bg-blue-100', 'dark:bg-blue-900/40', 'ring-2', 'ring-blue-500');
+            if (isReadOnlyProject(projectId)) {
+                showToast('This list is view-only.', 'error');
+                return;
+            }
             
             let draggedTaskIds = Array.from(selectedTasks);
             if (draggedTaskIds.length === 0) {
@@ -3945,10 +4477,10 @@ const formatTaskPayload = (task) => {
         window.handleDragStart = (e, taskId) => {
             document.body.classList.add('is-dragging-task');
             const task = taskCache.find(t => t.id === taskId);
-            // Block dragging for read-only calendar events
-            if (task && task.source === 'google_calendar') {
+            // Block dragging for read-only items
+            if (task && isReadOnlyTask(task)) {
                 e.preventDefault();
-                showToast('Calendar events cannot be moved.', 'error');
+                showToast(task.source === 'vehiclemanagr' ? 'VehicleManagr reminders are view-only.' : 'Calendar events cannot be moved.', 'error');
                 return;
             }
 
@@ -4355,6 +4887,9 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
             tasks = tasks.filter(t => {
                 let category = 'ticktick';
                 if (t.source === 'google_calendar' || t.kind === 'google_calendar') category = 'google_calendar';
+                else if (t.source === 'vehiclemanagr' || t.kind === 'vehicle_reminder') category = 'vehiclemanagr';
+                else if (t.source === 'planttrackr' || t.kind === 'plant_reminder') category = 'planttrackr';
+                else if (t.source === 'petmanagr' || t.kind === 'pet_reminder') category = 'petmanagr';
                 else if (t.source === 'google' || t.kind === 'google') category = 'google';
                 else if (t.source === 'local' || t.source === 'tasktrackr' || t.source === 'tasktrackr_only') category = 'tasktrackr';
                 return currentState.visibleSources[category];
@@ -4600,7 +5135,32 @@ if (localStorage.getItem('theme') === 'light') document.documentElement.classLis
             const task = taskCache.find(t => t.id === taskId) || historyCache.find(t => t.id === taskId);
             if (!task) return;
 
-            const isReadOnly = task.source === 'google_calendar' || task.kind === 'google_calendar';
+            if (task.source === 'vehiclemanagr' || task.kind === 'vehicle_reminder') {
+                openContextMenu(e, [
+                    { type: 'label', text: 'View-Only Reminder', icon: 'fa-solid fa-lock' },
+                    { type: 'divider' },
+                    { label: 'Open VehicleManagr', icon: 'fa-solid fa-car', variant: 'primary', onClick: () => { window.location.href = '/vehiclemanagr/'; } }
+                ], { ariaLabel: 'Vehicle Reminder Actions' });
+                return;
+            }
+            if (task.source === 'planttrackr' || task.kind === 'plant_reminder') {
+                openContextMenu(e, [
+                    { type: 'label', text: 'View-Only Reminder', icon: 'fa-solid fa-lock' },
+                    { type: 'divider' },
+                    { label: 'Open PlantTrackr', icon: 'fa-solid fa-seedling', variant: 'primary', onClick: () => { window.location.href = '/planttrackr/'; } }
+                ], { ariaLabel: 'Plant Reminder Actions' });
+                return;
+            }
+            if (task.source === 'petmanagr' || task.kind === 'pet_reminder') {
+                openContextMenu(e, [
+                    { type: 'label', text: 'View-Only Reminder', icon: 'fa-solid fa-lock' },
+                    { type: 'divider' },
+                    { label: 'Open PetManagr', icon: 'fa-solid fa-paw', variant: 'primary', onClick: () => { window.location.href = '/petmanagr/'; } }
+                ], { ariaLabel: 'Pet Reminder Actions' });
+                return;
+            }
+
+            const isReadOnly = isReadOnlyTask(task);
             if (isReadOnly) {
                 openContextMenu(e, [
                     { type: 'label', text: 'Read-Only Event', icon: 'fa-solid fa-lock' },
@@ -4654,6 +5214,42 @@ const getSourceConfig = (task) => {
             color: '#EA4335', 
             bg: 'rgba(234, 67, 53, 0.1)',
             border: '#EA4335'
+        };
+    }
+
+    // 0b. VEHICLEMANAGR (Amber / Car)
+    if (task.source === 'vehiclemanagr' || task.kind === 'vehicle_reminder') {
+        return {
+            label: 'VehicleManagr',
+            subLabel: 'View-Only Reminder',
+            icon: 'fa-solid fa-car',
+            color: '#f59e0b',
+            bg: 'rgba(245, 158, 11, 0.1)',
+            border: '#f59e0b'
+        };
+    }
+
+    // 0c. PLANTTRACKR (Emerald / Seedling)
+    if (task.source === 'planttrackr' || task.kind === 'plant_reminder') {
+        return {
+            label: 'PlantTrackr',
+            subLabel: 'View-Only Reminder',
+            icon: 'fa-solid fa-seedling',
+            color: '#10b981',
+            bg: 'rgba(16, 185, 129, 0.1)',
+            border: '#10b981'
+        };
+    }
+
+    // 0d. PETMANAGR (Rose / Paw)
+    if (task.source === 'petmanagr' || task.kind === 'pet_reminder') {
+        return {
+            label: 'PetManagr',
+            subLabel: 'View-Only Reminder',
+            icon: 'fa-solid fa-paw',
+            color: '#f43f5e',
+            bg: 'rgba(244, 63, 94, 0.1)',
+            border: '#f43f5e'
         };
     }
     
@@ -4978,7 +5574,7 @@ window.toggleRepeatOptions = () => {
             const pCont = document.getElementById('sp-priority-container');
             if (!pCont || !task) return;
             const pVal = Number(task.priority || 0);
-            const isRO = task.source === 'google_calendar' || task.kind === 'google_calendar';
+            const isRO = isReadOnlyTask(task);
             if (isRO) {
                 if (pVal === 5) pCont.innerHTML = '<span class="text-red-500 font-bold"><i class="fa-solid fa-flag"></i> High</span>';
                 else if (pVal === 3) pCont.innerHTML = '<span class="text-yellow-500 font-bold"><i class="fa-solid fa-flag"></i> Medium</span>';
@@ -5000,7 +5596,7 @@ window.toggleRepeatOptions = () => {
 
         window.toggleTaskPriority = async (taskId, newPriority) => {
             const task = taskCache.find(t => t.id === taskId) || historyCache.find(t => t.id === taskId);
-            if (!task) return;
+            if (!task || isReadOnlyTask(task)) return;
             const parsedP = parseInt(newPriority, 10) || 0;
             window.logTaskAudit(task, 'Toggled Importance', task.priority, parsedP);
             const oldP = Number(task.priority || 0);
@@ -5037,11 +5633,12 @@ const renderTaskCard = (task) => {
     const isActiveInPane = (typeof currentSidePaneTaskId !== 'undefined' && currentSidePaneTaskId === task.id) || (window.currentSidePaneTaskId === task.id);
     const activePaneClass = isActiveInPane ? 'active-in-pane' : '';
     const now = new Date(); now.setHours(0,0,0,0); 
-    const isReadOnly = task.source === 'google_calendar' || task.kind === 'google_calendar';
+    const isGcal = task.source === 'google_calendar' || task.kind === 'google_calendar';
+    const isReadOnly = isReadOnlyTask(task);
     
     // --- GOOGLE CALENDAR EVENT DISTINCT UI ---
     // [Feature] Completely separates Google Calendar events visually from native tasks
-    if (isReadOnly) {
+    if (isGcal) {
         const eventStart = task.startDate ? new Date(task.startDate) : (task.dueDate ? new Date(task.dueDate) : null);
         const timeString = eventStart && !task.isAllDay ? eventStart.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : 'All Day';
         const calColor = task._customStyle && task._customStyle.includes('background-color') ? '' : 'border-blue-300 dark:border-blue-700';
@@ -5128,8 +5725,13 @@ const renderTaskCard = (task) => {
     
     let checkboxWrapperHtml = '';
     if (isReadOnly) {
+        const roTitle = task.source === 'vehiclemanagr'
+            ? 'View-Only VehicleManagr Reminder'
+            : (task.source === 'planttrackr'
+                ? 'View-Only PlantTrackr Reminder'
+                : (task.source === 'petmanagr' ? 'View-Only PetManagr Reminder' : 'Read-Only Calendar Event'));
         checkboxWrapperHtml = `
-        <div class="checkbox-wrapper w-12 flex items-center justify-center relative border-r border-gray-100 dark:border-white/5 flex-shrink-0 ml-1 z-20 cursor-not-allowed bg-gray-50/50 dark:bg-gray-800/30" title="Read-Only Calendar Event"> 
+        <div class="checkbox-wrapper w-12 flex items-center justify-center relative border-r border-gray-100 dark:border-white/5 flex-shrink-0 ml-1 z-20 cursor-not-allowed bg-gray-50/50 dark:bg-gray-800/30" title="${roTitle}"> 
             <i class="fa-solid fa-lock text-gray-300 dark:text-gray-600 text-lg"></i>
         </div>`;
     } else {
@@ -5209,7 +5811,14 @@ const renderTaskCard = (task) => {
         
     let metaHtmlExtras = '';
     if (isReadOnly) {
-        metaHtmlExtras = `<span class="flex items-center px-2 py-0.5 rounded border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 text-[9px] font-bold uppercase tracking-wider ml-1" title="This event is mirrored from Google Calendar and cannot be edited."><i class="fa-solid fa-lock mr-1"></i> Read-Only</span>`;
+        const roBadgeTitle = task.source === 'vehiclemanagr'
+            ? 'This reminder is synced from VehicleManagr and is view-only.'
+            : (task.source === 'planttrackr'
+                ? 'This reminder is synced from PlantTrackr and is view-only.'
+                : (task.source === 'petmanagr'
+                    ? 'This reminder is synced from PetManagr and is view-only.'
+                    : 'This event is mirrored from Google Calendar and cannot be edited.'));
+        metaHtmlExtras = `<span class="flex items-center px-2 py-0.5 rounded border border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 text-gray-500 text-[9px] font-bold uppercase tracking-wider ml-1" title="${roBadgeTitle}"><i class="fa-solid fa-lock mr-1"></i> View-Only</span>`;
     }
 
     const isTempSyncing = String(task.id).startsWith('temp_');
@@ -5362,7 +5971,7 @@ const renderTaskCard = (task) => {
             const buildBulkOptions = (parentId = null, depth = 0) => {
                 Object.entries(projectMap).forEach(([pid, p]) => {
                     const pParent = p.parentId || p.groupId || null;
-                    if (pParent == parentId && pid !== 'google_calendar') {
+                    if (pParent == parentId && !isReadOnlyProject(pid)) {
                         const indent = '— '.repeat(depth);
                         projectOptions.push({ value: pid, label: `${indent}${p.name}` });
                         buildBulkOptions(pid, depth + 1);
@@ -5688,7 +6297,7 @@ const renderTaskCard = (task) => {
                 
                 const color = getProjectColor(t.projectId);
                 const isOverdue = normEnd < normToday && t.status !== 2;
-                const isReadOnly = t.source === 'google_calendar' || t.kind === 'google_calendar';
+                const isReadOnly = isReadOnlyTask(t);
                 const checkIcon = isReadOnly 
                     ? `<button class="shrink-0 text-gray-300 dark:text-gray-600 cursor-not-allowed" title="Read-Only Event"><i class="fa-solid fa-lock text-sm"></i></button>`
                     : `<button onclick="window.completeTask('${t.projectId}', '${t.id}', null, event)" class="shrink-0 text-gray-400 hover:text-green-500 transition"><i class="fa-regular fa-square text-lg"></i></button>`;
@@ -6007,6 +6616,42 @@ const renderTaskCard = (task) => {
                     }
                 });
             }
+            if (currentState.visibleSources.vehiclemanagr) {
+                Object.values(projectMap).forEach(p => {
+                    if (p && p.kind === 'vehicle_list' && p.id && !seen.has(p.id)) {
+                        seen.add(p.id);
+                        cals.push({
+                            id: p.id,
+                            name: `🚗 ${p.name || 'Vehicle'}`,
+                            color: typeof sanitizeColor === 'function' ? sanitizeColor(p.color, '#f59e0b') : (p.color || '#f59e0b')
+                        });
+                    }
+                });
+            }
+            if (currentState.visibleSources.planttrackr) {
+                Object.values(projectMap).forEach(p => {
+                    if (p && p.kind === 'plant_list' && p.id && !seen.has(p.id)) {
+                        seen.add(p.id);
+                        cals.push({
+                            id: p.id,
+                            name: `🌱 ${p.name || 'Plants'}`,
+                            color: typeof sanitizeColor === 'function' ? sanitizeColor(p.color, '#10b981') : (p.color || '#10b981')
+                        });
+                    }
+                });
+            }
+            if (currentState.visibleSources.petmanagr) {
+                Object.values(projectMap).forEach(p => {
+                    if (p && p.kind === 'pet_list' && p.id && !seen.has(p.id)) {
+                        seen.add(p.id);
+                        cals.push({
+                            id: p.id,
+                            name: `🐾 ${p.name || 'Pet'}`,
+                            color: typeof sanitizeColor === 'function' ? sanitizeColor(p.color, '#f43f5e') : (p.color || '#f43f5e')
+                        });
+                    }
+                });
+            }
             return cals;
         };
 
@@ -6312,21 +6957,38 @@ const renderTaskCard = (task) => {
             const windowEndMs = windowEnd.getTime();
             const todayMidnightMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 
-            // Collect calendar events from taskCache so they remain visible regardless of task filter (e.g. Inbox/Today)
+            // Collect calendar events, VehicleManagr, PlantTrackr & PetManagr reminders from taskCache so they remain visible regardless of task filter (e.g. Inbox/Today)
             const calendarEvents = [];
-            if (currentState.visibleSources.google_calendar) {
+            if (currentState.visibleSources.google_calendar || currentState.visibleSources.vehiclemanagr || currentState.visibleSources.planttrackr || currentState.visibleSources.petmanagr) {
                 const hasSingleProj = currentState.projectId && currentState.projectId !== 'all';
+                const singleProjSet = hasSingleProj ? new Set([currentState.projectId, ...Object.keys(projectMap).filter(pid => projectMap[pid]?.parentId === currentState.projectId)]) : null;
                 const hasMultiProj = currentState.projectIds && currentState.projectIds.length > 0;
                 const selectedSet = hasMultiProj ? new Set(currentState.projectIds) : null;
+                if (selectedSet) {
+                    currentState.projectIds.forEach(id => {
+                        Object.keys(projectMap).forEach(pid => {
+                            if (projectMap[pid]?.parentId === id) selectedSet.add(pid);
+                        });
+                    });
+                }
                 const hiddenCalSet = new Set(currentState.overviewHiddenCalendars || []);
                 const searchQ = currentState.search;
 
                 for (let i = 0; i < taskCache.length; i++) {
                     const t = taskCache[i];
-                    if ((t.source !== 'google_calendar' && t.kind !== 'google_calendar') || t.hidden) continue;
+                    if (t.hidden) continue;
+                    const isGcal = t.source === 'google_calendar' || t.kind === 'google_calendar';
+                    const isVm = t.source === 'vehiclemanagr' || t.kind === 'vehicle_reminder';
+                    const isPt = t.source === 'planttrackr' || t.kind === 'plant_reminder';
+                    const isPm = t.source === 'petmanagr' || t.kind === 'pet_reminder';
+                    if (isGcal && !currentState.visibleSources.google_calendar) continue;
+                    if (isVm && !currentState.visibleSources.vehiclemanagr) continue;
+                    if (isPt && !currentState.visibleSources.planttrackr) continue;
+                    if (isPm && !currentState.visibleSources.petmanagr) continue;
+                    if (!isGcal && !isVm && !isPt && !isPm) continue;
                     const calKey = t.calendarId || t.projectId;
                     if (hiddenCalSet.has(calKey)) continue;
-                    if (hasSingleProj && t.projectId !== currentState.projectId && t.calendarId !== currentState.projectId) continue;
+                    if (singleProjSet && !singleProjSet.has(t.projectId) && !singleProjSet.has(t.calendarId)) continue;
                     if (selectedSet && !selectedSet.has(t.projectId) && !selectedSet.has(t.calendarId)) continue;
                     if (searchQ && !t.title.toLowerCase().includes(searchQ) && (!t.content || !t.content.toLowerCase().includes(searchQ))) continue;
                     calendarEvents.push(t);
@@ -6805,7 +7467,7 @@ const renderTaskCard = (task) => {
 
 const renderProjectsManager = () => { 
             const trueInboxId = window.getInboxId();
-            const projects = Object.entries(projectMap).filter(([id]) => id !== 'inbox' && id !== trueInboxId && id !== 'google_calendar'); 
+            const projects = Object.entries(projectMap).filter(([id]) => id !== 'inbox' && id !== trueInboxId && !isReadOnlyProject(id)); 
             
             let html = `
             <div class="max-w-4xl mx-auto mt-4 px-2 md:px-0 pb-12">
@@ -6908,7 +7570,7 @@ const renderProjectsManager = () => {
             if (parentSelect) {
                 parentSelect.innerHTML = '<option value="">None (Top Level)</option>' + 
                     Object.entries(projectMap)
-                    .filter(([pid, p]) => pid !== id && pid !== 'inbox' && pid !== 'google_calendar')
+                    .filter(([pid, p]) => pid !== id && pid !== 'inbox' && !isReadOnlyProject(pid))
                     .map(([pid, p]) => `<option value="${pid}" ${parentId === pid ? 'selected' : ''}>${escapeHtml(p.name)}</option>`)
                     .join('');
             }
@@ -7177,7 +7839,7 @@ window.openModal = (isEdit, taskId = null) => {
         let options = '';
         Object.entries(projectMap).forEach(([pid, p]) => {
             const pParent = p.parentId || p.groupId || null;
-            if (pParent == parentId && pid !== 'google_calendar') {
+            if (pParent == parentId && !isReadOnlyProject(pid)) {
                 const indent = '— '.repeat(depth);
                 options += `<option value="${pid}">${indent}${escapeHtml(p.name)}</option>`;
                 options += buildProjectOptions(pid, depth + 1);
@@ -7680,9 +8342,16 @@ window.completeTask = async (pid, tid, checkbox, event) => {
     
     if(!task) return;
 
-    // [CRITICAL GUARD] Prevent completion of read-only calendar events
-    if (task.source === 'google_calendar' || task.kind === 'google_calendar') {
-        if (typeof showToast === 'function') showToast("Calendar events are read-only and cannot be completed.", "error");
+    // [CRITICAL GUARD] Prevent completion of read-only items
+    if (isReadOnlyTask(task)) {
+        if (typeof showToast === 'function') {
+            const msg = task.source === 'vehiclemanagr'
+                ? "VehicleManagr reminders are view-only."
+                : (task.source === 'planttrackr'
+                    ? "PlantTrackr reminders are view-only."
+                    : (task.source === 'petmanagr' ? "PetManagr reminders are view-only." : "Calendar events are read-only and cannot be completed."));
+            showToast(msg, "error");
+        }
         return;
     }
 
@@ -7872,7 +8541,7 @@ const renderKanban = (tasks) => {
         let targetParentId = currentState.projectId === 'all' ? null : currentState.projectId;
         
         Object.keys(projectMap).forEach(pid => {
-            if (pid !== 'google_calendar') {
+            if (pid !== 'google_calendar' && !isReadOnlyProject(pid)) {
                 const proj = projectMap[pid];
                 const colId = pid;
                 const parentId = proj.parentId;
@@ -7976,7 +8645,7 @@ const renderKanban = (tasks) => {
         const inboxId = Object.keys(projectMap).find(id => projectMap[id].isInbox || projectMap[id].name.toLowerCase() === 'inbox') || 'inbox';
         
         Object.keys(projectMap).forEach(pid => {
-            if (pid !== 'google_calendar') {
+            if (pid !== 'google_calendar' && !isReadOnlyProject(pid)) {
                 const proj = projectMap[pid];
                 // Determine Department ID (Use parent if it has one, otherwise it IS the department)
                 const deptId = proj.parentId || pid;
@@ -8332,7 +9001,7 @@ const renderKanban = (tasks) => {
             } else { parentBreadcrumb.classList.add('hidden'); }
 
             // Fields
-            const isReadOnly = task.source === 'google_calendar' || task.kind === 'google_calendar';
+            const isReadOnly = isReadOnlyTask(task);
 
             const titleEl = document.getElementById('sp-title-edit'); 
             titleEl.value = task.title;
@@ -8367,10 +9036,28 @@ const renderKanban = (tasks) => {
             const roBanner = document.getElementById('sp-readonly-banner');
 
             if (isReadOnly) {
-                if (roBanner) roBanner.classList.remove('hidden');
-                spProj.textContent = 'CALENDAR EVENT';
-                spProj.className = 'text-xs font-bold uppercase tracking-widest text-blue-600 dark:text-blue-400';
-                if (pDot) pDot.style.backgroundColor = '#EA4335';
+                const isVm = task.source === 'vehiclemanagr' || task.kind === 'vehicle_reminder';
+                const isPt = task.source === 'planttrackr' || task.kind === 'plant_reminder';
+                const isPm = task.source === 'petmanagr' || task.kind === 'pet_reminder';
+                if (roBanner) {
+                    roBanner.classList.remove('hidden');
+                    roBanner.innerHTML = isVm
+                        ? `<i class="fa-solid fa-car text-base"></i><span>This is a view-only VehicleManagr reminder. <a href="/vehiclemanagr/" class="underline font-extrabold hover:opacity-80">Open VehicleManagr &rarr;</a></span>`
+                        : (isPt
+                            ? `<i class="fa-solid fa-seedling text-base"></i><span>This is a view-only PlantTrackr reminder. <a href="/planttrackr/" class="underline font-extrabold hover:opacity-80">Open PlantTrackr &rarr;</a></span>`
+                            : (isPm
+                                ? `<i class="fa-solid fa-paw text-base"></i><span>This is a view-only PetManagr reminder. <a href="/petmanagr/" class="underline font-extrabold hover:opacity-80">Open PetManagr &rarr;</a></span>`
+                                : `<i class="fa-solid fa-calendar-check text-base"></i>This is a synced Calendar Event. It cannot be edited here.`));
+                }
+                spProj.textContent = (isVm || isPt || isPm) ? (projectMap[task.projectId]?.name || (isVm ? 'VEHICLEMANAGR' : (isPt ? 'PLANTTRACKR' : 'PETMANAGR'))) : 'CALENDAR EVENT';
+                spProj.className = isVm
+                    ? 'text-xs font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400'
+                    : (isPt
+                        ? 'text-xs font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400'
+                        : (isPm
+                            ? 'text-xs font-bold uppercase tracking-widest text-rose-600 dark:text-rose-400'
+                            : 'text-xs font-bold uppercase tracking-widest text-blue-600 dark:text-blue-400'));
+                if (pDot) pDot.style.backgroundColor = isVm ? '#f59e0b' : (isPt ? '#10b981' : (isPm ? '#f43f5e' : '#EA4335'));
                 if (spCheck) spCheck.style.display = 'none';
             } else {
                 if (roBanner) roBanner.classList.add('hidden');
@@ -10034,7 +10721,7 @@ window.reviewAction = async (action, payload = null) => {
         try {
             const isLocal = task.source === 'local' || (task.projectId && String(task.projectId).startsWith('local_proj_')) || (projectMap[task.projectId] && projectMap[task.projectId].kind === 'local_list');
             const isGoogle = task.source === 'google' || task.kind === 'google';
-            const isReadOnly = task.source === 'google_calendar' || task.kind === 'google_calendar';
+            const isReadOnly = isReadOnlyTask(task);
 
             if (action === 'delete') {
                 if (!isReadOnly) {
