@@ -2,6 +2,17 @@
 
 export const changelogData = [
     {
+    version: "v18.49.0-alpha",
+    date: "2026-12-31",
+    changes: [
+        "In MoneyManagr: Fleshed out Planner Savings Pots, Goals & Sinking Funds ([data-planner-section=\"goals\"], #goal-modal, renderGoals()) with a KPI summary strip (Total Saved, Total Target, Monthly Rules Committed), a Funded From source-pot breakdown bar, search/status/category/source-pot filters, Priority/Target Date/% Funded/Monthly/Saved sorting, and a Cards / Table view toggle.",
+        "In MoneyManagr: Added progressive-disclosure pot funding rules (addGoalFundingRuleRow(), syncGoalFundingRulesTotal()) supporting Daily, Weekly, Fortnightly, Monthly, Quarterly, Yearly, and One-off frequencies (with Schedule/Day auto-hidden for Daily and One-off), quick presets (applyGoalPreset()), an exact-deposit-count needed-pace calculator inside the Funding Plan box (updateGoalPaceHint(), applyGoalPaceHint()), and 1-tap rule/spend-reset chips in #goal-contribute-modal.",
+        "In MoneyManagr: Added set-and-forget automatic balance projection (calcGoalExpectedOnDate(), getGoalSavedAmount()) driven by Rule Start Date (#goal-start-date) and a View as projected on date picker (#goals-asof-date, #goal-preview-date), with cadence-accurate ETA and On Track / Behind Pace status calculation.",
+        "In MoneyManagr: Added a dedicated Savings Pot account type (type: 'savings') to #pot-modal, renderPots(), and openPotDetails() in Transactions → Accounts with Target Amount, AER %, Funded From Pot, and recurring rule fields, and updated all user-facing APY % rate labels across MoneyManagr to AER %.",
+        "In MoneyManagr: Unified getAllocOutflow() via getStandaloneGoalMonthly() so standalone Savings Pot / Goal rules are included in Planner KPIs, 20/50/30 rule reconciliation (adding Needs / Expenses vs Target in #rule-reconciliation-box), the Salary Flow Map, and the Sankey diagram (with Column 4 = Source Pot, Column 5 = Funds, Spend & Savings Goals, and Over-allocated visibility when outflows exceed income); wired renderPlannerKpis() into recalcIncomeRule() so Planned Income / Mo and Planned Inv + Sav % stay synced with Total Coming In. Bumped www/version.js to v18.49.0-alpha."
+    ]
+},
+    {
     version: "v18.48.0-alpha",
     date: "2026-12-30",
     changes: [
