@@ -2,6 +2,14 @@
 
 export const changelogData = [
     {
+    version: "v18.52.1-alpha",
+    date: "2027-01-01",
+    changes: [
+        "In NoteTrackr: Fixed ReferenceError: Cannot access 'ntFoldersCache' before initialization in getFolders() by moving the ntFoldersCache declaration into the top-level state block before renderBreadcrumbs() executes on boot.",
+        "Rebuilt www/output.css for the new LinkTrackr and NoteTrackr folder/navigation UI classes and bumped www/version.js to v18.52.1-alpha."
+    ]
+},
+    {
     version: "v18.52.0-alpha",
     date: "2027-01-01",
     changes: [
