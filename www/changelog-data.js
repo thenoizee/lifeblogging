@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.51.0-alpha",
+    date: "2027-01-01",
+    changes: [
+        "In TaskTrackr: Refined the workspace surface hierarchy by toning down #project-sidebar and #side-pane from lg:rounded-2xl lg:shadow-2xl to lg:rounded-xl lg:shadow-sm (with 52px headers), giving #project-sidebar a deeper neutral canvas (bg-gray-100/90 dark:bg-[#18202c]), and replacing flat active sidebar pills with a subtle left-to-right faded highlight (bg-gradient-to-r from-blue-500/15 via-blue-500/5 to-transparent).",
+        "In TaskTrackr: Upgraded renderProjectSidebar() with L-shaped tree-branch connectors for nested lists, unboxed right-aligned tabular-nums task counts, sentence-case section headers (Views, Lists, and service groups) instead of tracked-out uppercase labels, and a calmer tinted Review Tasks button.",
+        "In TaskTrackr: Tightened task cards in renderTaskCard() (rounded-xl, px-3.5 py-3, text-[15px] font-semibold titles, left tree-line border on nested subtasks, and no animate-pulse on the nest dropzone), cleaned up renderEisenhower() (removed quadrant glows/gradients, replaced duplicated subtitles with Do First / Schedule / Delegate / Defer, and added tabular-nums counts), replaced progress-bar and mobile FAB gradients with solid semantic colors, and removed emoji clutter from the calendar filter dropdown and focus streak toast. Rebuilt www/output.css and bumped www/version.js to v18.51.0-alpha."
+    ]
+},
+    {
     version: "v18.50.0-alpha",
     date: "2027-01-01",
     changes: [
