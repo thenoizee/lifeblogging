@@ -2,6 +2,16 @@
 
 export const changelogData = [
     {
+    version: "v18.50.0-alpha",
+    date: "2027-01-01",
+    changes: [
+        "In TaskTrackr: Made app boot non-blocking by switching external CDN scripts (SortableJS, canvas-confetti, marked, DOMPurify) from defer to async and updating onAuthStateChanged() to hide #app-loader and render immediately—even on a cold localStorage cache—while fetchAllData() syncs in the background.",
+        "In TaskTrackr: Added AbortController request timeouts via fetchWithTimeout() across api() (15s), googleApi() (15s), and refreshGoogleAccessToken() (12s) so stalled TickTick, Google, or Cloud Function calls fail fast instead of locking window._fetchAllDataPromise.",
+        "In TaskTrackr: Bounded sub-app reminder Firestore queries with limit() in fetchVehicleManagrReminders() (limit(200) per vehicle history), fetchPlantTrackrReminders() (limit(300) on plant_logs), and fetchPetManagrReminders() (limit(300) on pet_events).",
+        "In TaskTrackr: Optimised getCacheSignature() with a flat delimited string sort instead of localeCompare + JSON.stringify, and memoised taskSig and projSig once per renderApp() call instead of recomputing them three times per render. Bumped www/version.js to v18.50.0-alpha."
+    ]
+},
+    {
     version: "v18.49.0-alpha",
     date: "2026-12-31",
     changes: [

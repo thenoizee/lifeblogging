@@ -33,10 +33,10 @@
     <link rel="modulepreload" href="/shared-context-menu.js">
     <link rel="modulepreload" href="/shared-bulk-bar.js">
     <link rel="modulepreload" href="/version.js">
-<script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js'"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/canvas-confetti/1.6.0/confetti.browser.min.js'"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js'"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js'"></script>
+<script async src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js'"></script>
+<script async src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/canvas-confetti/1.6.0/confetti.browser.min.js'"></script>
+<script async src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js'"></script>
+<script async src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js'"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"></noscript>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
@@ -1402,17 +1402,13 @@ window.addEventListener('WidgetAction', (e) => {
                 nav.updateUser(user.email);
                 document.getElementById('login-overlay').classList.add('hidden');
 
-                // INSTANT UI: If not already rendered from local cache at boot, render immediately before network calls
-                if (taskCache && taskCache.length > 0) {
-                    if (!window._hasInitialRendered) {
-                        renderApp();
-                    }
-                    const loaderEl = document.getElementById('app-loader');
-                    if (loaderEl) loaderEl.classList.add('hidden');
-                    window.updateSyncStatus('syncing');
-                } else {
-                    showLoader();
+                // INSTANT UI: Render immediately (even on cold cache) and sync silently in the background
+                if (!window._hasInitialRendered) {
+                    renderApp();
                 }
+                const loaderEl = document.getElementById('app-loader');
+                if (loaderEl) loaderEl.classList.add('hidden');
+                window.updateSyncStatus('syncing');
 
                 // Load Saved Preferences & Sync Services in PARALLEL instead of 3 sequential waterfalls
                 let settingsChanged = false;
@@ -1454,11 +1450,12 @@ window.addEventListener('WidgetAction', (e) => {
             else {
                 if (accessToken) {
                     document.getElementById('login-overlay').classList.add('hidden');
-                    if (taskCache && taskCache.length > 0 && !window._hasInitialRendered) {
+                    if (!window._hasInitialRendered) {
                         renderApp();
-                        const loaderEl = document.getElementById('app-loader');
-                        if (loaderEl) loaderEl.classList.add('hidden');
                     }
+                    const loaderEl = document.getElementById('app-loader');
+                    if (loaderEl) loaderEl.classList.add('hidden');
+                    window.updateSyncStatus('syncing');
                     if (window.syncPendingTasks) {
                         window.syncPendingTasks();
                     }
@@ -2560,6 +2557,16 @@ document.addEventListener("visibilitychange", () => {
 });
 // -----------------------------------------------------------
 
+const fetchWithTimeout = async (url, opts = {}, timeoutMs = 15000) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...opts, signal: controller.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
 const api = async (endpoint, method = 'GET', body = null) => {
     if (!accessToken) return null;
     
@@ -2577,7 +2584,7 @@ const api = async (endpoint, method = 'GET', body = null) => {
     // ------------------------------------------------
 
     try {
-        const res = await fetch(`${API_BASE}${endpoint}`, opts);
+        const res = await fetchWithTimeout(`${API_BASE}${endpoint}`, opts, 15000);
         if (res.status === 401) { 
             console.warn("TickTick Token Expired");
             localStorage.removeItem('ticktick_token'); 
@@ -2651,11 +2658,11 @@ const refreshGoogleAccessToken = async () => {
             const refreshToken = userDoc.exists() ? userDoc.data().refreshToken : null;
             if (!refreshToken) return null;
 
-            const refreshRes = await fetch('https://us-central1-sammy-7298f.cloudfunctions.net/refreshGoogleToken', {
+            const refreshRes = await fetchWithTimeout('https://us-central1-sammy-7298f.cloudfunctions.net/refreshGoogleToken', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ refresh_token: refreshToken })
-            });
+            }, 12000);
             if (!refreshRes.ok) return null;
             const refreshData = await refreshRes.json();
             if (refreshData.access_token) {
@@ -2691,7 +2698,7 @@ const googleApi = async (endpoint, method = 'GET', body = null, base = 'https://
     if (body) opts.body = JSON.stringify(body);
 
     try {
-        const res = await fetch(`${base}${endpoint}`, opts);
+        const res = await fetchWithTimeout(`${base}${endpoint}`, opts, 15000);
         
         // Handle Token Expiry (401)
         if (res.status === 401) {
@@ -2912,7 +2919,7 @@ const fetchVehicleManagrReminders = async (uid) => {
 
             let allHistory = [];
             try {
-                const hSnap = await getDocs(query(collection(db, 'users', uid, 'vehicles', v.id, 'history'), orderBy('date', 'desc')));
+                const hSnap = await getDocs(query(collection(db, 'users', uid, 'vehicles', v.id, 'history'), orderBy('date', 'desc'), limit(200)));
                 allHistory = hSnap.docs.map(d => ({ id: d.id, ...d.data() }));
             } catch (e) {
                 console.warn(`Failed to fetch history for vehicle ${v.id}`, e);
@@ -3035,7 +3042,7 @@ const fetchPlantTrackrReminders = async (uid) => {
     try {
         const [pSnap, lSnap, locSnap] = await Promise.all([
             getDocs(collection(db, 'users', uid, 'plants')),
-            getDocs(query(collection(db, 'users', uid, 'plant_logs'), orderBy('date', 'desc'))),
+            getDocs(query(collection(db, 'users', uid, 'plant_logs'), orderBy('date', 'desc'), limit(300))),
             getDocs(collection(db, 'users', uid, 'plant_locations'))
         ]);
 
@@ -3233,7 +3240,7 @@ const fetchPetManagrReminders = async (uid) => {
         const [petsSnap, trSnap, evSnap] = await Promise.all([
             getDocs(query(collection(db, 'users', uid, 'pets'), orderBy('name'))),
             getDocs(query(collection(db, 'users', uid, 'pet_treatments'), orderBy('name'))),
-            getDocs(query(collection(db, 'users', uid, 'pet_events'), orderBy('date', 'desc')))
+            getDocs(query(collection(db, 'users', uid, 'pet_events'), orderBy('date', 'desc'), limit(300)))
         ]);
 
         const pets = petsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -3463,23 +3470,15 @@ const getProjectSignature = (pmap) => {
 };
 
 const getCacheSignature = (cache) => {
-    const sorted = [...(cache || [])].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-    return JSON.stringify(sorted.map(t => ({
-        id: t.id,
-        status: t.status,
-        title: t.title,
-        content: t.content || '',
-        startDate: t.startDate || null,
-        dueDate: t.dueDate || null,
-        projectId: t.projectId,
-        parentId: t.parentId || null,
-        priority: t.priority || 0,
-        hidden: !!t.hidden,
-        source: t.source,
-        contextMode: t.contextMode || 'inherit',
-        tags: (t.tags || []).join(','),
-        items: (t.items || []).map(i => `${i.title}:${i.status}`).join('|')
-    })));
+    if (!cache || cache.length === 0) return '';
+    return cache
+        .map(t => {
+            const itemsSig = t.items ? t.items.map(i => `${i.title}:${i.status}`).join('|') : '';
+            const tagsSig = t.tags ? t.tags.join(',') : '';
+            return `${t.id}\x1f${t.status}\x1f${t.title}\x1f${t.content || ''}\x1f${t.startDate || ''}\x1f${t.dueDate || ''}\x1f${t.projectId}\x1f${t.parentId || ''}\x1f${t.priority || 0}\x1f${t.hidden ? 1 : 0}\x1f${t.source || ''}\x1f${t.contextMode || 'inherit'}\x1f${tagsSig}\x1f${itemsSig}`;
+        })
+        .sort()
+        .join('\x1e');
 };
 
 // REPLACE your existing fetchAllData with this updated version
@@ -5428,7 +5427,9 @@ window.toggleRepeatOptions = () => {
             }
             // -------------------------------------
 
-            const curSidebarSig = `${currentState.view}|${currentState.filter}|${currentState.projectId || ''}|${getProjectSignature(projectMap)}|${getCacheSignature(taskCache)}`;
+            const taskSig = getCacheSignature(taskCache);
+            const projSig = getProjectSignature(projectMap);
+            const curSidebarSig = `${currentState.view}|${currentState.filter}|${currentState.projectId || ''}|${projSig}|${taskSig}`;
             if (window._lastSidebarSig !== curSidebarSig) {
                 window._lastSidebarSig = curSidebarSig;
                 window.renderProjectSidebar();
@@ -5450,7 +5451,7 @@ window.toggleRepeatOptions = () => {
         // Populate Multi-Tag Dropdown (memoized across tab switches)
         const tagDropdown = document.getElementById('multi-tag-dropdown');
         const tagLabel = document.getElementById('multi-tag-label');
-        const curTagDropSig = `${(currentState.tags || []).join(',')}|${getCacheSignature(taskCache)}`;
+        const curTagDropSig = `${(currentState.tags || []).join(',')}|${taskSig}`;
         if (tagDropdown && tagLabel && window._lastTagDropSig !== curTagDropSig) {
             window._lastTagDropSig = curTagDropSig;
             const uniqueTags = new Set();
@@ -5480,7 +5481,7 @@ window.toggleRepeatOptions = () => {
         // Populate Lists/Projects Multi-Select (memoized across tab switches)
         const listDropdown = document.getElementById('multi-project-dropdown');
         const listLabel = document.getElementById('multi-project-label');
-        const curProjDropSig = `${(currentState.projectIds || []).join(',')}|${currentState.visibleSources.google_calendar}|${getProjectSignature(projectMap)}|${(window.availableGoogleCalendars || []).length}|${localStorage.getItem('enabled_gcals') || ''}`;
+        const curProjDropSig = `${(currentState.projectIds || []).join(',')}|${currentState.visibleSources.google_calendar}|${projSig}|${(window.availableGoogleCalendars || []).length}|${localStorage.getItem('enabled_gcals') || ''}`;
         if (listDropdown && listLabel && window._lastProjDropSig !== curProjDropSig) {
             window._lastProjDropSig = curProjDropSig;
             const isAll = currentState.projectIds.length === 0;
@@ -5526,8 +5527,8 @@ window.toggleRepeatOptions = () => {
         }
         if (currentState.view === 'eisenhower') renderEisenhower(tasks); else if (currentState.view === 'classic') renderClassic(tasks); else if (currentState.view === 'overview') renderOverview(tasks); else if (currentState.view === 'calendar') renderCalendar(tasks); else if (currentState.view === 'kanban') renderKanban(tasks); else if (currentState.view === 'timeline') renderTimeline(tasks); else if (currentState.view === 'agenda') renderAgenda(tasks);
         window._hasInitialRendered = true;
-        window._lastRenderedTaskSig = getCacheSignature(taskCache);
-        window._lastRenderedProjSig = getProjectSignature(projectMap);
+        window._lastRenderedTaskSig = taskSig;
+        window._lastRenderedProjSig = projSig;
         window._suppressCardFade = false;
         if (silent) {
             if (els.content && prevScrollTop > 0) els.content.scrollTop = prevScrollTop;
