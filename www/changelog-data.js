@@ -2,6 +2,17 @@
 
 export const changelogData = [
     {
+    version: "v18.52.0-alpha",
+    date: "2027-01-01",
+    changes: [
+        "In LinkTrackr: Upgraded folder drag-and-drop in www/linktrackr/index.html with 550ms auto-expand on hover over collapsed folders (dragHoverExpandTimer), 22%/56%/22% Before / Inside / After drop zones for sibling reordering via sortOrder, and 6-second Undo toasts (showUndoToast()) across link moves (moveLinksWithUndo()), folder moves/reordering (moveFolderToParent()), and orphan-safe folder deletion (deleteFolder()).",
+        "In LinkTrackr: Added New Subfolder and Move Folder to... (with Top Level (Root) and descendant exclusion via excludeIds in openFolderPicker()) to handleFolderContextMenu(), added an inline New Subfolder button to the #collections-tree hover bar, and added cloud-synced folder preferences (users/{uid}/meta/folder_prefs) for pinnedFolders, recentFolders, expandedFolders, includeSubfolders, and subfoldersCollapsed via persistFolderPrefs().",
+        "In NoteTrackr: Adopted LinkTrackr's folder navigation and organisation system in www/notetrackr/index.html—adding grouped Back/Forward/Up pills, sibling-switcher breadcrumb dropdowns (toggleNoteBreadcrumbSiblings()), a searchable folder picker modal (#note-folder-picker-modal), Pinned/Recent Folders sections, Locate/Expand All/Collapse All tree controls, Subfolders: On/Off toggle, and collapsible Subfolder Cards (#drawer-subfolder-cards).",
+        "In NoteTrackr: Added LinkTrackr-style Ghost Nav drag-and-drop (#nt-drag-ghost-live with stacked multi-note previews, 550ms hover auto-expand, and Before/Inside/After sibling reordering via ntFoldersCache), Marquee Drag-Select lasso (#nt-marquee-box) with multi-select, /shared-bulk-bar.js integration, /shared-context-menu.js right-click menus on folders and note cards, and 6-second Undo toasts (#toast-undo-btn) on moves and deletions.",
+        "In NoteTrackr: Fixed #history-drawer flex-column scrolling (toggling flex with hidden plus min-h-0), defaulted startup to a fresh blank note (clearing draft/current-note keys on boot), lazy-loaded drawer modules via ensureNtDrawerModules(), and ensured empty notes are pruned on drawer open, note switch, and beforeunload (pruneEmptyCurrentNote()). Bumped www/version.js to v18.52.0-alpha."
+    ]
+},
+    {
     version: "v18.51.0-alpha",
     date: "2027-01-01",
     changes: [

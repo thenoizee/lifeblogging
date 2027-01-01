@@ -64,6 +64,12 @@
             outline-offset: -2px;
             background-color: rgba(14, 165, 233, 0.12) !important;
         }
+        .drop-zone-before {
+            box-shadow: inset 0 2.5px 0 0 #0ea5e9;
+        }
+        .drop-zone-after {
+            box-shadow: inset 0 -2.5px 0 0 #0ea5e9;
+        }
         @media (min-width: 1024px) {
             html, body, body.min-h-screen {
                 height: 100dvh !important;
@@ -556,6 +562,38 @@
         let unsubLinks = null;
         let unsubCols = null;
         let unsubService = null;
+        let unsubFolderPrefs = null;
+        let folderPrefsSyncTimer = null;
+
+        function writeLocalFolderPrefs() {
+            localStorage.setItem('linktrackr_subfolders', String(includeSubfolders));
+            localStorage.setItem('linktrackr_subfolders_collapsed', String(subfoldersCollapsed));
+            localStorage.setItem('linktrackr_expanded', JSON.stringify(Array.from(expandedFolders)));
+            localStorage.setItem('linktrackr_pinned', JSON.stringify(Array.from(pinnedFolders)));
+            localStorage.setItem('linktrackr_recent_folders', JSON.stringify(recentFolders));
+        }
+
+        function persistFolderPrefs() {
+            writeLocalFolderPrefs();
+            if (!currentUser) return;
+            if (folderPrefsSyncTimer) clearTimeout(folderPrefsSyncTimer);
+            const uid = currentUser.uid;
+            folderPrefsSyncTimer = setTimeout(async () => {
+                folderPrefsSyncTimer = null;
+                try {
+                    await setDoc(doc(db, 'users', uid, 'meta', 'folder_prefs'), {
+                        pinnedFolders: Array.from(pinnedFolders),
+                        recentFolders: recentFolders.slice(0, 10),
+                        expandedFolders: Array.from(expandedFolders),
+                        includeSubfolders: Boolean(includeSubfolders),
+                        subfoldersCollapsed: Boolean(subfoldersCollapsed),
+                        updatedAt: Date.now()
+                    }, { merge: true });
+                } catch (err) {
+                    console.warn('Folder prefs sync failed:', err);
+                }
+            }, 300);
+        }
 
         function scheduleRender(opts = {}) {
             if (opts.inbox) pendingRender.inbox = true;
@@ -596,9 +634,29 @@
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 
-        const toast = (msg, type = 'success') => {
-            if (window.showToast) window.showToast(msg, type);
+        const toast = (msg, type = 'success', opts = {}) => {
+            if (window.showToast) window.showToast(msg, type, opts);
         };
+
+        function showUndoToast(msg, undoFn) {
+            let undone = false;
+            toast(msg, 'success', {
+                duration: 6000,
+                action: {
+                    text: 'Undo',
+                    onClick: async () => {
+                        if (undone) return;
+                        undone = true;
+                        try {
+                            await undoFn();
+                            toast('Undone');
+                        } catch (err) {
+                            toast(err.message || 'Failed to undo', 'error');
+                        }
+                    }
+                }
+            });
+        }
 
         // Re-render when shared-nav switches tabs
         window.addEventListener('tab-changed', (e) => {
@@ -668,6 +726,11 @@
                 if (unsubLinks) unsubLinks();
                 if (unsubCols) unsubCols();
                 if (unsubService) unsubService();
+                if (unsubFolderPrefs) unsubFolderPrefs();
+                if (folderPrefsSyncTimer) {
+                    clearTimeout(folderPrefsSyncTimer);
+                    folderPrefsSyncTimer = null;
+                }
                 return;
             }
 
@@ -702,6 +765,7 @@
             if (unsubLinks) unsubLinks();
             if (unsubCols) unsubCols();
             if (unsubService) unsubService();
+            if (unsubFolderPrefs) unsubFolderPrefs();
 
             unsubService = onSnapshot(doc(db, 'users', uid, 'services', 'raindrop'), (snap) => {
                 const data = snap.data();
@@ -709,9 +773,29 @@
                 updateConnectionBanner(data);
             });
 
+            unsubFolderPrefs = onSnapshot(doc(db, 'users', uid, 'meta', 'folder_prefs'), (snap) => {
+                if (!snap.exists()) {
+                    // Seed cloud prefs from existing local state on first sync
+                    if (pinnedFolders.size > 0 || recentFolders.length > 0 || expandedFolders.size > 0 || includeSubfolders || subfoldersCollapsed) {
+                        persistFolderPrefs();
+                    }
+                    return;
+                }
+                if (snap.metadata.hasPendingWrites) return;
+                const d = snap.data() || {};
+                if (Array.isArray(d.pinnedFolders)) pinnedFolders = new Set(d.pinnedFolders.map(String));
+                if (Array.isArray(d.recentFolders)) recentFolders = d.recentFolders.map(String);
+                if (Array.isArray(d.expandedFolders)) expandedFolders = new Set(d.expandedFolders.map(String));
+                if (typeof d.includeSubfolders === 'boolean') includeSubfolders = d.includeSubfolders;
+                if (typeof d.subfoldersCollapsed === 'boolean') subfoldersCollapsed = d.subfoldersCollapsed;
+                writeLocalFolderPrefs();
+                if (typeof syncSubfoldersUI === 'function') syncSubfoldersUI();
+                scheduleRender({ libraryPane: true });
+            });
+
             unsubCols = onSnapshot(collection(db, 'users', uid, 'link_collections'), (snap) => {
                 collectionsCache = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
-                    .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || (a.title || '').localeCompare(b.title || ''));
+                    .sort((a, b) => (a.sortOrder ?? a.sort ?? 0) - (b.sortOrder ?? b.sort ?? 0) || (a.title || '').localeCompare(b.title || ''));
                 scheduleRender({ libraryPane: true });
             });
 
@@ -812,7 +896,7 @@
         syncSubfoldersUI();
         document.getElementById('toggle-subfolders-btn').addEventListener('click', () => {
             includeSubfolders = !includeSubfolders;
-            localStorage.setItem('linktrackr_subfolders', String(includeSubfolders));
+            persistFolderPrefs();
             syncSubfoldersUI();
             renderLibrary();
         });
@@ -993,33 +1077,11 @@
                 title: `Move ${ids.length} link${ids.length === 1 ? '' : 's'} to folder`,
                 includeUnsorted: true,
                 onSelect: async (targetCol) => {
-                    const colNum = Number(targetCol);
-                    const targetName = getCollectionPath(colNum);
-                    toast(`Moving ${ids.length} link${ids.length === 1 ? '' : 's'} to ${targetName}...`, 'info');
-                    try {
-                        const batch = writeBatch(db);
-                        ids.forEach((id) => {
-                            batch.set(doc(db, 'users', currentUser.uid, 'links', id), { collectionId: colNum }, { merge: true });
-                        });
-                        await batch.commit();
-                        recordRecentFolder(colNum);
-                        renderRecentFolders();
-                        selectedIds.clear();
-                        updateBulkBar();
-                        renderAll();
-
-                        if (isRaindropConnected) {
-                            const actionFn = httpsCallable(functions, 'raindropAction');
-                            await Promise.all(ids.map((id) => {
-                                const l = linksCache.find((x) => x.id === id);
-                                return l?.raindropId ? actionFn({ action: 'update', raindropId: l.raindropId, payload: { collectionId: colNum } }) : Promise.resolve();
-                            }));
-                        }
-                        toast(`Moved ${ids.length} link${ids.length === 1 ? '' : 's'} to ${targetName}`);
-                    } catch (err) {
-                        console.error('Bulk move error:', err);
-                        toast(err.message || 'Move failed', 'error');
-                    }
+                    selectedIds.clear();
+                    lastSelectedId = null;
+                    updateBulkBar();
+                    await moveLinksWithUndo(ids, Number(targetCol));
+                    renderAll();
                 }
             });
         }
@@ -1192,7 +1254,7 @@
             const idStr = String(colId);
             if (!getCollectionById(idStr)) return;
             recentFolders = [idStr, ...recentFolders.filter((id) => id !== idStr)].slice(0, 5);
-            localStorage.setItem('linktrackr_recent_folders', JSON.stringify(recentFolders));
+            persistFolderPrefs();
         }
 
         function renderRecentFolders() {
@@ -1323,7 +1385,7 @@
 
                 return `
                     <div>
-                        <div id="tree-node-${idStr}" draggable="true" data-drop-label="${escapeHtml(col.title)}" oncontextmenu="window.handleFolderContextMenu(event, '${idStr}')" ondragstart="window.onFolderDragStart(event, '${idStr}')" ondragover="window.onFolderDragOver(event)" ondragleave="window.onFolderDragLeave(event)" ondrop="window.onFolderDrop(event, '${idStr}')" class="relative flex items-center group rounded-lg px-1 transition ${isActive ? 'bg-sky-50 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300 font-semibold' : 'hover:bg-gray-100 dark:hover:bg-gray-700/50'} ${depth === 0 ? 'font-medium text-gray-800 dark:text-gray-100' : 'text-[13px] text-gray-600 dark:text-gray-300'}">
+                        <div id="tree-node-${idStr}" draggable="true" data-drop-label="${escapeHtml(col.title)}" oncontextmenu="window.handleFolderContextMenu(event, '${idStr}')" ondragstart="window.onFolderDragStart(event, '${idStr}')" ondragover="window.onFolderDragOver(event, null, '${idStr}')" ondragleave="window.onFolderDragLeave(event)" ondrop="window.onFolderDrop(event, '${idStr}')" class="relative flex items-center group rounded-lg px-1 transition ${isActive ? 'bg-sky-50 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300 font-semibold' : 'hover:bg-gray-100 dark:hover:bg-gray-700/50'} ${depth === 0 ? 'font-medium text-gray-800 dark:text-gray-100' : 'text-[13px] text-gray-600 dark:text-gray-300'}">
                             ${hasKids ? `
                                 <button onclick="window.toggleFolderExpand('${idStr}')" title="${isExpanded ? 'Collapse subfolders' : 'Expand subfolders'}" class="w-5 h-5 flex items-center justify-center rounded-md hover:bg-gray-200/80 dark:hover:bg-gray-600/60 ${isExpanded ? 'text-sky-500' : 'text-gray-400'} flex-shrink-0 transition">
                                     <i class="fa-solid fa-chevron-${isExpanded ? 'down' : 'right'} text-[10px]"></i>
@@ -1337,6 +1399,9 @@
                                 ${formatDualCountCompact(kids.length, getFolderItemCount(col.raindropId))}
                             </button>
                             <div class="hidden group-hover:flex items-center gap-0.5 absolute right-1 top-1/2 -translate-y-1/2 bg-white/95 dark:bg-gray-800/95 shadow-sm border border-gray-200/80 dark:border-gray-700/80 rounded-lg px-1 py-0.5 z-10">
+                                <button onclick="event.stopPropagation(); window.createFolder('${idStr}')" class="p-1 text-gray-400 hover:text-sky-500" title="New subfolder">
+                                    <i class="fa-solid fa-folder-plus text-[10px]"></i>
+                                </button>
                                 <button onclick="window.setFolderIcon('${idStr}')" class="p-1 text-gray-400 hover:text-sky-500" title="Set folder icon URL">
                                     <i class="fa-solid fa-image text-[10px]"></i>
                                 </button>
@@ -1375,7 +1440,7 @@
 
         window.toggleSubfoldersCollapse = () => {
             subfoldersCollapsed = !subfoldersCollapsed;
-            localStorage.setItem('linktrackr_subfolders_collapsed', String(subfoldersCollapsed));
+            persistFolderPrefs();
             const subGrid = document.getElementById('subfolder-cards');
             syncSubfoldersCollapseUI(subGrid ? subGrid.children.length : 0);
         };
@@ -1899,13 +1964,13 @@
 
         window.expandAllFolders = () => {
             collectionsCache.forEach((c) => expandedFolders.add(String(c.raindropId)));
-            localStorage.setItem('linktrackr_expanded', JSON.stringify(Array.from(expandedFolders)));
+            persistFolderPrefs();
             renderCollectionsTree();
         };
 
         window.collapseAllFolders = () => {
             expandedFolders.clear();
-            localStorage.setItem('linktrackr_expanded', '[]');
+            persistFolderPrefs();
             renderCollectionsTree();
         };
 
@@ -1920,7 +1985,7 @@
                 expandedFolders.add(String(curr.raindropId));
                 curr = curr.parentId ? getCollectionById(curr.parentId) : null;
             }
-            localStorage.setItem('linktrackr_expanded', JSON.stringify(Array.from(expandedFolders)));
+            persistFolderPrefs();
             renderCollectionsTree();
             requestAnimationFrame(() => {
                 const node = document.getElementById(`tree-node-${col.raindropId}`);
@@ -1954,14 +2019,14 @@
         window.toggleFolderExpand = (colId) => {
             if (expandedFolders.has(colId)) expandedFolders.delete(colId);
             else expandedFolders.add(colId);
-            localStorage.setItem('linktrackr_expanded', JSON.stringify(Array.from(expandedFolders)));
+            persistFolderPrefs();
             renderCollectionsTree();
         };
 
         window.togglePinFolder = (colId) => {
             if (pinnedFolders.has(colId)) pinnedFolders.delete(colId);
             else pinnedFolders.add(colId);
-            localStorage.setItem('linktrackr_pinned', JSON.stringify(Array.from(pinnedFolders)));
+            persistFolderPrefs();
             renderPinnedFolders();
             renderCollectionsTree();
         };
@@ -1974,23 +2039,7 @@
 
         window.quickMoveLink = async (linkId, targetColId) => {
             if (!currentUser) return;
-            const colNum = Number(targetColId);
-            try {
-                await setDoc(doc(db, 'users', currentUser.uid, 'links', linkId), { collectionId: colNum }, { merge: true });
-                recordRecentFolder(colNum);
-                renderRecentFolders();
-                const existing = linksCache.find((l) => l.id === linkId);
-                if (isRaindropConnected && existing?.raindropId) {
-                    await httpsCallable(functions, 'raindropAction')({
-                        action: 'update',
-                        raindropId: existing.raindropId,
-                        payload: { collectionId: colNum }
-                    });
-                }
-                toast(`Moved to ${getCollectionPath(colNum)}`);
-            } catch (err) {
-                toast(err.message || 'Failed to move link', 'error');
-            }
+            await moveLinksWithUndo([linkId], Number(targetColId));
         };
 
         window.setLinkStatus = async (linkId, status) => {
@@ -2100,10 +2149,23 @@
 
         function renderFolderPickerTree() {
             if (!folderPickerState) return;
-            const { selectedId, includeUnsorted, expanded, search } = folderPickerState;
+            const { selectedId, includeUnsorted, includeRoot, excludeIds, expanded, search } = folderPickerState;
+            const isExcluded = (colId) => excludeIds && excludeIds.has(String(colId));
 
             if (search) {
                 const rows = [];
+                if (includeRoot && ('top level (root)'.includes(search) || 'root'.includes(search))) {
+                    const isSel = selectedId === 'root';
+                    rows.push(`
+                        <button type="button" onclick="window.selectPickerFolder('root')" class="w-full text-left px-3 py-2 rounded-xl flex items-center justify-between gap-2 transition ${isSel ? 'bg-sky-50 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300 font-semibold' : 'hover:bg-gray-100 dark:hover:bg-gray-700/60'}">
+                            <span class="flex items-center gap-2 truncate">
+                                <i class="fa-solid fa-house text-sky-500 text-xs flex-shrink-0"></i>
+                                <span class="truncate">Top Level (Root)</span>
+                            </span>
+                            ${isSel ? '<i class="fa-solid fa-check text-sky-500 text-xs flex-shrink-0"></i>' : ''}
+                        </button>
+                    `);
+                }
                 if (includeUnsorted && 'unsorted'.includes(search)) {
                     const isSel = selectedId === '-1';
                     rows.push(`
@@ -2117,6 +2179,7 @@
                     `);
                 }
                 const matches = collectionsCache.filter((c) => {
+                    if (isExcluded(c.raindropId)) return false;
                     const title = (c.title || '').toLowerCase();
                     const fullPath = getCollectionPath(c.raindropId).toLowerCase();
                     return title.includes(search) || fullPath.includes(search);
@@ -2147,6 +2210,7 @@
 
             const childrenMap = new Map();
             collectionsCache.forEach((c) => {
+                if (isExcluded(c.raindropId)) return;
                 const pid = c.parentId ? String(c.parentId) : 'root';
                 if (!childrenMap.has(pid)) childrenMap.set(pid, []);
                 childrenMap.get(pid).push(c);
@@ -2182,6 +2246,18 @@
             };
 
             const parts = [];
+            if (includeRoot) {
+                const isSel = selectedId === 'root';
+                parts.push(`
+                    <button type="button" onclick="window.selectPickerFolder('root')" class="w-full text-left px-3 py-2 rounded-xl flex items-center justify-between gap-2 transition ${isSel ? 'bg-sky-50 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300 font-semibold' : 'hover:bg-gray-100 dark:hover:bg-gray-700/60'}">
+                        <span class="flex items-center gap-2 truncate">
+                            <i class="fa-solid fa-house text-sky-500 text-xs flex-shrink-0"></i>
+                            <span class="text-xs sm:text-sm truncate">Top Level (Root)</span>
+                        </span>
+                        ${isSel ? '<i class="fa-solid fa-check text-sky-500 text-xs flex-shrink-0"></i>' : ''}
+                    </button>
+                `);
+            }
             if (includeUnsorted) {
                 const isSel = selectedId === '-1';
                 parts.push(`
@@ -2195,7 +2271,7 @@
                 `);
             }
 
-            const pinned = collectionsCache.filter((c) => pinnedFolders.has(String(c.raindropId)));
+            const pinned = collectionsCache.filter((c) => !isExcluded(c.raindropId) && pinnedFolders.has(String(c.raindropId)));
             if (pinned.length > 0) {
                 parts.push(`
                     <div class="pt-2 pb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1">
@@ -2232,9 +2308,9 @@
             folderPickerList.innerHTML = parts.join('');
         }
 
-        window.openFolderPicker = ({ title = 'Select Folder', selectedId = null, includeUnsorted = true, onSelect }) => {
+        window.openFolderPicker = ({ title = 'Select Folder', selectedId = null, includeUnsorted = true, includeRoot = false, excludeIds = null, onSelect }) => {
             const expanded = new Set(expandedFolders);
-            if (selectedId !== null && selectedId !== undefined && String(selectedId) !== '-1') {
+            if (selectedId !== null && selectedId !== undefined && String(selectedId) !== '-1' && String(selectedId) !== 'root') {
                 let curr = getCollectionById(selectedId);
                 while (curr && curr.parentId) {
                     expanded.add(String(curr.parentId));
@@ -2245,6 +2321,8 @@
                 title,
                 selectedId: selectedId !== null && selectedId !== undefined ? String(selectedId) : null,
                 includeUnsorted,
+                includeRoot,
+                excludeIds: excludeIds ? new Set(Array.from(excludeIds, String)) : null,
                 onSelect,
                 expanded,
                 search: ''
@@ -2532,6 +2610,7 @@
         };
 
         window.handleFolderContextMenu = (e, colIdStr) => {
+            const col = getCollectionById(colIdStr);
             const isPinned = pinnedFolders.has(String(colIdStr));
             openContextMenu(e, [
                 {
@@ -2539,6 +2618,26 @@
                     icon: 'fa-solid fa-star',
                     iconClass: isPinned ? 'text-amber-400' : 'text-gray-400',
                     onClick: () => window.togglePinFolder(colIdStr)
+                },
+                { type: 'divider' },
+                {
+                    label: 'New Subfolder',
+                    icon: 'fa-solid fa-folder-plus',
+                    iconClass: 'text-sky-500 dark:text-sky-400',
+                    onClick: () => createFolder(colIdStr)
+                },
+                {
+                    label: 'Move Folder to...',
+                    icon: 'fa-solid fa-arrow-right-arrow-left',
+                    iconClass: 'text-sky-500 dark:text-sky-400',
+                    onClick: () => window.openFolderPicker({
+                        title: `Move "${col?.title || 'Folder'}" to...`,
+                        selectedId: col?.parentId ? String(col.parentId) : 'root',
+                        includeUnsorted: false,
+                        includeRoot: true,
+                        excludeIds: getDescendantIds(colIdStr),
+                        onSelect: (targetId) => moveFolderToParent(colIdStr, targetId === 'root' ? null : Number(targetId))
+                    })
                 },
                 { type: 'divider' },
                 {
@@ -2592,12 +2691,16 @@
                         parentId: parentId ? Number(parentId) : null
                     });
                 }
-                if (parentId) expandedFolders.add(String(parentId));
+                if (parentId) {
+                    expandedFolders.add(String(parentId));
+                    persistFolderPrefs();
+                }
                 toast(`Created folder "${title.trim()}"`);
             } catch (err) {
                 toast(err.message || 'Failed to create folder', 'error');
             }
         }
+        window.createFolder = createFolder;
 
         document.getElementById('new-folder-btn').addEventListener('click', () => createFolder(null));
         document.getElementById('new-subfolder-btn').addEventListener('click', () => createFolder(activeView));
@@ -2738,19 +2841,93 @@
             if (!currentUser) return;
             const col = getCollectionById(colId);
             if (!col) return;
-            const ok = await appConfirm(`Delete folder "${col.title}"? Bookmarks inside will move to Unsorted.`);
+            const descendantIds = getDescendantIds(colId);
+            const foldersToDelete = collectionsCache.filter((c) => descendantIds.has(String(c.raindropId)));
+            const affectedLinks = linksCache.filter((l) => descendantIds.has(String(l.collectionId)));
+            const subCount = Math.max(0, foldersToDelete.length - 1);
+            const confirmMsg = subCount > 0 || affectedLinks.length > 0
+                ? `Delete folder "${col.title}"${subCount > 0 ? ` and ${subCount} subfolder${subCount === 1 ? '' : 's'}` : ''}? ${affectedLinks.length} bookmark${affectedLinks.length === 1 ? '' : 's'} will move to Unsorted.`
+                : `Delete folder "${col.title}"?`;
+            const ok = await appConfirm(confirmMsg);
             if (!ok) return;
+
+            const folderSnapshots = foldersToDelete.map((f) => ({ docId: String(f.id), data: { ...f } }));
+            folderSnapshots.forEach((s) => { delete s.data.id; });
+            const linkSnapshots = affectedLinks.map((l) => ({ id: l.id, prevColId: l.collectionId, raindropId: l.raindropId || null }));
+            const prevActiveView = activeView;
+            const prevPinned = Array.from(pinnedFolders);
+            const prevExpanded = Array.from(expandedFolders);
+            const prevRecent = [...recentFolders];
+
             try {
                 if (isRaindropConnected) {
-                    await httpsCallable(functions, 'raindropAction')({
-                        action: 'deleteCollection',
-                        payload: { collectionId: col.raindropId }
-                    });
+                    const actionFn = httpsCallable(functions, 'raindropAction');
+                    await actionFn({ action: 'deleteCollection', payload: { collectionId: col.raindropId } });
                 } else {
-                    await deleteDoc(doc(db, 'users', currentUser.uid, 'link_collections', String(col.id)));
+                    const batch = writeBatch(db);
+                    affectedLinks.forEach((l) => {
+                        batch.set(doc(db, 'users', currentUser.uid, 'links', l.id), { collectionId: -1 }, { merge: true });
+                    });
+                    foldersToDelete.forEach((f) => {
+                        batch.delete(doc(db, 'users', currentUser.uid, 'link_collections', String(f.id)));
+                    });
+                    await batch.commit();
                 }
-                if (activeView === String(colId)) activeView = 'all';
-                toast('Folder deleted');
+
+                descendantIds.forEach((idStr) => {
+                    pinnedFolders.delete(idStr);
+                    expandedFolders.delete(idStr);
+                });
+                recentFolders = recentFolders.filter((idStr) => !descendantIds.has(idStr));
+                if (descendantIds.has(String(activeView))) activeView = 'all';
+                persistFolderPrefs();
+
+                showUndoToast(`Deleted folder "${col.title}"`, async () => {
+                    if (isRaindropConnected) {
+                        const actionFn = httpsCallable(functions, 'raindropAction');
+                        // Recreate top-down (root deleted folder first, then children) and remap IDs
+                        const idMap = new Map();
+                        const ordered = [...folderSnapshots].sort((a, b) => {
+                            const aIsRoot = String(a.data.raindropId) === String(colId) ? 0 : 1;
+                            const bIsRoot = String(b.data.raindropId) === String(colId) ? 0 : 1;
+                            return aIsRoot - bIsRoot;
+                        });
+                        for (const snap of ordered) {
+                            const mappedParent = snap.data.parentId ? (idMap.get(String(snap.data.parentId)) ?? snap.data.parentId) : null;
+                            const res = await actionFn({
+                                action: 'createCollection',
+                                payload: { title: snap.data.title, parentId: mappedParent ? Number(mappedParent) : null }
+                            });
+                            const newId = res?.data?.item?._id ?? res?.data?.collection?.raindropId;
+                            if (newId) idMap.set(String(snap.data.raindropId), Number(newId));
+                        }
+                        if (linkSnapshots.length > 0) {
+                            const restoreBatch = writeBatch(db);
+                            await Promise.all(linkSnapshots.map(async (ls) => {
+                                const targetCol = idMap.get(String(ls.prevColId)) ?? -1;
+                                restoreBatch.set(doc(db, 'users', currentUser.uid, 'links', ls.id), { collectionId: targetCol }, { merge: true });
+                                if (ls.raindropId) {
+                                    await actionFn({ action: 'update', raindropId: ls.raindropId, payload: { collectionId: targetCol } });
+                                }
+                            }));
+                            await restoreBatch.commit();
+                        }
+                    } else {
+                        const restoreBatch = writeBatch(db);
+                        folderSnapshots.forEach((snap) => {
+                            restoreBatch.set(doc(db, 'users', currentUser.uid, 'link_collections', snap.docId), snap.data);
+                        });
+                        linkSnapshots.forEach((ls) => {
+                            restoreBatch.set(doc(db, 'users', currentUser.uid, 'links', ls.id), { collectionId: ls.prevColId }, { merge: true });
+                        });
+                        await restoreBatch.commit();
+                        if (descendantIds.has(String(prevActiveView))) activeView = prevActiveView;
+                    }
+                    pinnedFolders = new Set(prevPinned);
+                    expandedFolders = new Set(prevExpanded);
+                    recentFolders = prevRecent;
+                    persistFolderPrefs();
+                });
             } catch (err) {
                 toast(err.message || 'Failed to delete folder', 'error');
             }
@@ -2763,14 +2940,143 @@
         const transparentDragImg = new Image();
         transparentDragImg.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
         let activeDropEl = null;
+        let activeDropMode = 'inside'; // 'before' | 'inside' | 'after'
+        let dragHoverExpandTimer = null;
+        let dragHoverExpandId = null;
         let lastGhostTargetLabel = null;
 
+        function clearDragHoverExpandTimer() {
+            if (dragHoverExpandTimer) {
+                clearTimeout(dragHoverExpandTimer);
+                dragHoverExpandTimer = null;
+            }
+            dragHoverExpandId = null;
+        }
+
         function clearActiveDropTarget() {
+            clearDragHoverExpandTimer();
             if (activeDropEl) {
-                activeDropEl.classList.remove('drop-target-active');
+                activeDropEl.classList.remove('drop-target-active', 'drop-zone-before', 'drop-zone-after');
                 activeDropEl = null;
             }
+            activeDropMode = 'inside';
             setGhostTarget('');
+        }
+
+        async function moveLinksWithUndo(linkIds, targetColNum) {
+            if (!currentUser || !linkIds || linkIds.length === 0) return;
+            const prevMoves = linkIds.map((id) => {
+                const existing = linksCache.find((x) => x.id === id);
+                return {
+                    id,
+                    prevColId: existing?.collectionId ?? -1,
+                    raindropId: existing?.raindropId || null
+                };
+            });
+            const targetName = getCollectionPath(targetColNum);
+            try {
+                const batch = writeBatch(db);
+                linkIds.forEach((id) => {
+                    batch.set(doc(db, 'users', currentUser.uid, 'links', id), { collectionId: targetColNum }, { merge: true });
+                });
+                await batch.commit();
+                recordRecentFolder(targetColNum);
+                renderRecentFolders();
+                scheduleRender({ libraryOnly: true });
+
+                if (isRaindropConnected) {
+                    const actionFn = httpsCallable(functions, 'raindropAction');
+                    await Promise.all(prevMoves.map((m) => (
+                        m.raindropId ? actionFn({ action: 'update', raindropId: m.raindropId, payload: { collectionId: targetColNum } }) : Promise.resolve()
+                    )));
+                }
+
+                showUndoToast(`Moved ${linkIds.length} link${linkIds.length === 1 ? '' : 's'} to ${targetName}`, async () => {
+                    const undoBatch = writeBatch(db);
+                    prevMoves.forEach((m) => {
+                        undoBatch.set(doc(db, 'users', currentUser.uid, 'links', m.id), { collectionId: m.prevColId }, { merge: true });
+                    });
+                    await undoBatch.commit();
+                    if (isRaindropConnected) {
+                        const actionFn = httpsCallable(functions, 'raindropAction');
+                        await Promise.all(prevMoves.map((m) => (
+                            m.raindropId ? actionFn({ action: 'update', raindropId: m.raindropId, payload: { collectionId: m.prevColId } }) : Promise.resolve()
+                        )));
+                    }
+                    scheduleRender({ libraryOnly: true });
+                });
+            } catch (err) {
+                console.error('Move links error:', err);
+                toast(err.message || 'Move failed', 'error');
+            }
+        }
+
+        async function moveFolderToParent(folderId, targetParentId, targetSortOrder = null, siblingReorders = null) {
+            if (!currentUser) return;
+            const col = getCollectionById(folderId);
+            if (!col) return;
+
+            const normalizedTargetParent = (targetParentId === null || targetParentId === undefined || targetParentId === 'root')
+                ? null
+                : Number(targetParentId);
+
+            if (normalizedTargetParent !== null) {
+                if (String(folderId) === String(normalizedTargetParent) || String(normalizedTargetParent) === '-1') return;
+                const descendants = getDescendantIds(folderId);
+                if (descendants.has(String(normalizedTargetParent))) {
+                    toast('Cannot move a folder into itself', 'error');
+                    return;
+                }
+            }
+
+            const prevParentId = col.parentId ?? null;
+            const prevSortOrder = col.sortOrder ?? col.sort ?? null;
+            const parentChanged = String(prevParentId ?? '') !== String(normalizedTargetParent ?? '');
+
+            try {
+                const batch = writeBatch(db);
+                if (siblingReorders && siblingReorders.length > 0) {
+                    siblingReorders.forEach((item) => {
+                        batch.set(doc(db, 'users', currentUser.uid, 'link_collections', String(item.docId)), {
+                            sortOrder: item.sortOrder
+                        }, { merge: true });
+                    });
+                }
+                const folderPatch = { parentId: normalizedTargetParent };
+                if (targetSortOrder !== null) folderPatch.sortOrder = targetSortOrder;
+                batch.set(doc(db, 'users', currentUser.uid, 'link_collections', String(col.id)), folderPatch, { merge: true });
+                await batch.commit();
+
+                if (parentChanged && isRaindropConnected) {
+                    await httpsCallable(functions, 'raindropAction')({
+                        action: 'updateCollection',
+                        payload: { collectionId: Number(folderId), parentId: normalizedTargetParent }
+                    });
+                }
+
+                if (normalizedTargetParent !== null) {
+                    expandedFolders.add(String(normalizedTargetParent));
+                    persistFolderPrefs();
+                }
+
+                const msg = normalizedTargetParent === null
+                    ? (targetSortOrder !== null && !parentChanged ? `Reordered "${col.title}"` : `Moved "${col.title}" to top level`)
+                    : (targetSortOrder !== null && !parentChanged ? `Reordered "${col.title}"` : `Moved "${col.title}" inside ${getCollectionPath(normalizedTargetParent)}`);
+
+                showUndoToast(msg, async () => {
+                    const undoPatch = { parentId: prevParentId };
+                    if (prevSortOrder !== null) undoPatch.sortOrder = prevSortOrder;
+                    await setDoc(doc(db, 'users', currentUser.uid, 'link_collections', String(col.id)), undoPatch, { merge: true });
+                    if (parentChanged && isRaindropConnected) {
+                        await httpsCallable(functions, 'raindropAction')({
+                            action: 'updateCollection',
+                            payload: { collectionId: Number(folderId), parentId: prevParentId }
+                        });
+                    }
+                });
+            } catch (err) {
+                toast(err.message || 'Failed to move folder', 'error');
+            }
         }
 
         function setGhostTarget(label) {
@@ -2930,18 +3236,53 @@
             liveGhostEl.classList.remove('hidden');
         };
 
-        window.onFolderDragOver = (e, explicitLabel) => {
+        window.onFolderDragOver = (e, explicitLabel, colIdStr = null) => {
             e.preventDefault();
             e.stopPropagation();
             e.dataTransfer.dropEffect = 'move';
+
             if (activeDropEl !== e.currentTarget) {
-                if (activeDropEl) activeDropEl.classList.remove('drop-target-active');
+                if (activeDropEl) activeDropEl.classList.remove('drop-target-active', 'drop-zone-before', 'drop-zone-after');
                 activeDropEl = e.currentTarget;
-                activeDropEl.classList.add('drop-target-active');
             }
-            const label = explicitLabel || e.currentTarget.dataset.dropLabel || '';
-            setGhostTarget(label);
+
+            const baseLabel = explicitLabel || e.currentTarget.dataset.dropLabel || '';
+            let mode = 'inside';
+            if (colIdStr && dragPayload?.type === 'folder' && String(dragPayload.id) !== String(colIdStr)) {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+                if (relY < 0.22) mode = 'before';
+                else if (relY > 0.78) mode = 'after';
+            }
+            activeDropMode = mode;
+
+            e.currentTarget.classList.toggle('drop-zone-before', mode === 'before');
+            e.currentTarget.classList.toggle('drop-zone-after', mode === 'after');
+            e.currentTarget.classList.toggle('drop-target-active', mode === 'inside');
+
+            const ghostLabel = mode === 'before'
+                ? `Before "${baseLabel}"`
+                : mode === 'after'
+                    ? `After "${baseLabel}"`
+                    : (colIdStr && dragPayload?.type === 'folder' ? `Inside "${baseLabel}"` : baseLabel);
+            setGhostTarget(ghostLabel);
             positionLiveGhost(e.clientX, e.clientY);
+
+            // Auto-expand collapsed folders after 550ms hover
+            if (colIdStr && mode === 'inside' && !expandedFolders.has(String(colIdStr)) && getSubfolderCount(colIdStr) > 0) {
+                if (dragHoverExpandId !== String(colIdStr)) {
+                    clearDragHoverExpandTimer();
+                    dragHoverExpandId = String(colIdStr);
+                    dragHoverExpandTimer = setTimeout(() => {
+                        expandedFolders.add(String(colIdStr));
+                        persistFolderPrefs();
+                        renderCollectionsTree();
+                        dragHoverExpandTimer = null;
+                    }, 550);
+                }
+            } else if (dragHoverExpandId && (!colIdStr || dragHoverExpandId !== String(colIdStr) || mode !== 'inside')) {
+                clearDragHoverExpandTimer();
+            }
         };
 
         window.onFolderDragLeave = (e) => {
@@ -2951,13 +3292,14 @@
             if (activeDropEl === e.currentTarget) {
                 clearActiveDropTarget();
             } else {
-                e.currentTarget.classList.remove('drop-target-active');
+                e.currentTarget.classList.remove('drop-target-active', 'drop-zone-before', 'drop-zone-after');
             }
         };
 
         window.onFolderDrop = async (e, targetColId) => {
             e.preventDefault();
             e.stopPropagation();
+            const dropMode = activeDropMode;
             liveGhostEl.classList.add('hidden');
             clearActiveDropTarget();
             let payload = dragPayload;
@@ -2968,56 +3310,41 @@
             if (!payload || !currentUser) return;
 
             if (payload.type === 'links') {
-                const colNum = Number(targetColId);
-                const targetName = getCollectionPath(colNum);
-                toast(`Moving ${payload.ids.length} link${payload.ids.length === 1 ? '' : 's'} to ${targetName}...`, 'info');
-                try {
-                    const batch = writeBatch(db);
-                    payload.ids.forEach((id) => {
-                        batch.set(doc(db, 'users', currentUser.uid, 'links', id), { collectionId: colNum }, { merge: true });
-                    });
-                    await batch.commit();
-                    recordRecentFolder(colNum);
-                    renderRecentFolders();
-                    selectedIds.clear();
-                    lastSelectedId = null;
-                    updateBulkBar();
-                    scheduleRender({ libraryOnly: true });
-
-                    if (isRaindropConnected) {
-                        const actionFn = httpsCallable(functions, 'raindropAction');
-                        await Promise.all(payload.ids.map((id) => {
-                            const l = linksCache.find((x) => x.id === id);
-                            return l?.raindropId ? actionFn({ action: 'update', raindropId: l.raindropId, payload: { collectionId: colNum } }) : Promise.resolve();
-                        }));
-                    }
-                    toast(`Moved ${payload.ids.length} link${payload.ids.length === 1 ? '' : 's'} to ${targetName}`);
-                } catch (err) {
-                    console.error('Drop move error:', err);
-                    toast(err.message || 'Move failed', 'error');
-                }
+                await moveLinksWithUndo(payload.ids, Number(targetColId));
+                selectedIds.clear();
+                lastSelectedId = null;
+                updateBulkBar();
             } else if (payload.type === 'folder') {
                 if (String(payload.id) === String(targetColId) || String(targetColId) === '-1') return;
-                const descendants = getDescendantIds(payload.id);
-                if (descendants.has(String(targetColId))) {
-                    toast('Cannot move a folder into itself', 'error');
-                    return;
-                }
-                try {
-                    if (isRaindropConnected) {
-                        await httpsCallable(functions, 'raindropAction')({
-                            action: 'updateCollection',
-                            payload: { collectionId: Number(payload.id), parentId: Number(targetColId) }
-                        });
-                    } else {
-                        await setDoc(doc(db, 'users', currentUser.uid, 'link_collections', String(payload.id)), {
-                            parentId: Number(targetColId)
-                        }, { merge: true });
+
+                if (dropMode === 'before' || dropMode === 'after') {
+                    const targetCol = getCollectionById(targetColId);
+                    if (!targetCol) return;
+                    const targetParentId = targetCol.parentId ?? null;
+                    const siblings = collectionsCache.filter((c) => (
+                        String(c.raindropId) !== String(payload.id) &&
+                        (targetParentId === null ? !c.parentId : String(c.parentId) === String(targetParentId))
+                    ));
+                    const targetIdx = siblings.findIndex((c) => String(c.raindropId) === String(targetColId));
+                    const insertIdx = dropMode === 'before' ? Math.max(0, targetIdx) : targetIdx + 1;
+
+                    const siblingReorders = [];
+                    let newSortOrder = (insertIdx + 1) * 100;
+                    let step = 100;
+                    siblings.forEach((sib, idx) => {
+                        if (idx === insertIdx) {
+                            newSortOrder = step;
+                            step += 100;
+                        }
+                        siblingReorders.push({ docId: sib.id, sortOrder: step });
+                        step += 100;
+                    });
+                    if (insertIdx >= siblings.length) {
+                        newSortOrder = step;
                     }
-                    expandedFolders.add(String(targetColId));
-                    toast(`Nested folder inside ${getCollectionPath(targetColId)}`);
-                } catch (err) {
-                    toast(err.message || 'Failed to move folder', 'error');
+                    await moveFolderToParent(payload.id, targetParentId, newSortOrder, siblingReorders);
+                } else {
+                    await moveFolderToParent(payload.id, Number(targetColId));
                 }
             }
         };
@@ -3030,21 +3357,7 @@
             if (!dragPayload || dragPayload.type !== 'folder' || !currentUser) return;
             const folderId = dragPayload.id;
             dragPayload = null;
-            try {
-                if (isRaindropConnected) {
-                    await httpsCallable(functions, 'raindropAction')({
-                        action: 'updateCollection',
-                        payload: { collectionId: Number(folderId), parentId: null }
-                    });
-                } else {
-                    await setDoc(doc(db, 'users', currentUser.uid, 'link_collections', String(folderId)), {
-                        parentId: null
-                    }, { merge: true });
-                }
-                toast('Moved folder to top level');
-            } catch (err) {
-                toast(err.message || 'Failed to move folder', 'error');
-            }
+            await moveFolderToParent(folderId, null);
         };
 
         // ==========================================
