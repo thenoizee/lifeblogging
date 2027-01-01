@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.53.0-alpha",
+    date: "2027-01-01",
+    changes: [
+        "In RecipeManagr: Added up/down section reordering controls (move-up-btn / move-down-btn) to createSectionRow() for both Ingredients and Instructions sections, and updated the Instructions section placeholder to \"Section Name (e.g. Prep, Braise, Assembly)\".",
+        "In RecipeManagr: Added a collapsible Paste drawer (#ingredients-paste-drawer, #paste-ingredients-btn) in the Ingredients builder header to parse multi-line ingredient lists (including qty/unit/name patterns) into rows, and fixed double-escaped newline checks (/\\r?\\n/) in both createIngredientRow() and createInstructionRow() paste handlers.",
+        "In RecipeManagr: Made the Live Flowchart Preview (#live-flowchart-preview-container) collapsible via toggleLiveFlowchart() (persisted in localStorage under recipemanagr_live_fc_collapsed), compacted the \"Not yet referenced\" bar in renderLiveFlowchartCoverage() behind a Show/Hide details toggle (toggleLiveFlowchartCoverageDetails()), and added min=\"0\" attributes to Stage 2 time/nutrition inputs and per-step .step-time inputs. Bumped www/version.js to v18.53.0-alpha."
+    ]
+},
+    {
     version: "v18.52.2-alpha",
     date: "2027-01-01",
     changes: [
