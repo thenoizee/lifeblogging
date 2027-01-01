@@ -524,6 +524,8 @@
         const CURRENT_NOTE_ID_KEY = 'notetrackr_current_note_id';
         const HISTORY_KEY = 'notetrackr_history';
         const FOLDERS_KEY = 'notetrackr_folders';
+        const FOLDERS_UPDATED_KEY = 'notetrackr_folders_updated_at';
+        const FOLDERS_DELETED_KEY = 'notetrackr_deleted_folders';
         const PENDING_DELETES_KEY = 'notetrackr_pending_deletes';
         const titleInput = document.getElementById('note-title');
         const input = document.getElementById('note-input');
@@ -1506,10 +1508,41 @@
                 return ntFoldersCache;
             } catch { return []; }
         }
-        function saveFolders(folders) {
+        let folderSyncTimer = null;
+        function scheduleFolderCloudPush() {
+            if (!isSyncEnabled || !currentUserId || !fbDb || !navigator.onLine) return;
+            if (folderSyncTimer) clearTimeout(folderSyncTimer);
+            folderSyncTimer = setTimeout(() => {
+                folderSyncTimer = null;
+                pushFoldersToCloud();
+            }, 400);
+        }
+        async function pushFoldersToCloud() {
+            if (!isSyncEnabled || !currentUserId || !fbDb || !navigator.onLine) return;
+            try {
+                const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
+                const deletedIds = JSON.parse(localStorage.getItem(FOLDERS_DELETED_KEY) || '[]');
+                const updatedAt = Number(localStorage.getItem(FOLDERS_UPDATED_KEY) || Date.now());
+                await setDoc(doc(fbDb, `users/${currentUserId}/notetrackr_meta/folders`), {
+                    folders: getFolders(),
+                    pinnedFolders: Array.from(pinnedNoteFolders),
+                    recentFolders: recentNoteFolders,
+                    includeSubfolders: drawerIncludeSubfolders,
+                    deletedIds,
+                    updatedAt
+                }, { merge: true });
+            } catch (e) {
+                console.warn('Folder cloud push failed:', e);
+            }
+        }
+        function saveFolders(folders, opts = {}) {
             folders.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
             ntFoldersCache = folders;
             localStorage.setItem(FOLDERS_KEY, JSON.stringify(folders));
+            if (!opts.skipCloud) {
+                localStorage.setItem(FOLDERS_UPDATED_KEY, String(Date.now()));
+                scheduleFolderCloudPush();
+            }
         }
         window.addEventListener('storage', (e) => {
             if (e.key === FOLDERS_KEY) ntFoldersCache = null;
@@ -1634,12 +1667,16 @@
             if (pinnedNoteFolders.has(folderId)) pinnedNoteFolders.delete(folderId);
             else pinnedNoteFolders.add(folderId);
             localStorage.setItem('notetrackr_pinned_folders', JSON.stringify(Array.from(pinnedNoteFolders)));
+            localStorage.setItem(FOLDERS_UPDATED_KEY, String(Date.now()));
+            scheduleFolderCloudPush();
             renderFolderTree();
         }
         function recordRecentNoteFolder(folderId) {
             if (!folderId || folderId === 'unfiled') return;
             recentNoteFolders = [folderId, ...recentNoteFolders.filter(id => id !== folderId)].slice(0, 5);
             localStorage.setItem('notetrackr_recent_folders', JSON.stringify(recentNoteFolders));
+            localStorage.setItem(FOLDERS_UPDATED_KEY, String(Date.now()));
+            scheduleFolderCloudPush();
         }
         async function deleteFolderPrompt(folderId, event) {
             if (event) event.stopPropagation();
@@ -1654,6 +1691,10 @@
             const prevCurrentNoteFolder = currentNoteFolderId;
 
             const folders = allFolders.filter(f => !idsToRemove.has(f.id));
+            const deletedList = JSON.parse(localStorage.getItem(FOLDERS_DELETED_KEY) || '[]');
+            const deletedSet = new Set(deletedList);
+            idsToRemove.forEach(id => deletedSet.add(id));
+            localStorage.setItem(FOLDERS_DELETED_KEY, JSON.stringify(Array.from(deletedSet).slice(-100)));
             saveFolders(folders);
             const history = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
             const affectedNotes = [];
@@ -1674,6 +1715,9 @@
             renderBreadcrumbs();
 
             showUndoToast(`Deleted folder "${targetFolder?.name || 'Folder'}"`, () => {
+                const curDeleted = new Set(JSON.parse(localStorage.getItem(FOLDERS_DELETED_KEY) || '[]'));
+                idsToRemove.forEach(id => curDeleted.delete(id));
+                localStorage.setItem(FOLDERS_DELETED_KEY, JSON.stringify(Array.from(curDeleted)));
                 const curFolders = getFolders();
                 const existingIds = new Set(curFolders.map(f => f.id));
                 removedFolders.forEach(rf => { if (!existingIds.has(rf.id)) curFolders.push(rf); });
@@ -1726,6 +1770,8 @@
         function toggleDrawerIncludeSubfolders() {
             drawerIncludeSubfolders = !drawerIncludeSubfolders;
             localStorage.setItem('notetrackr_include_subfolders', String(drawerIncludeSubfolders));
+            localStorage.setItem(FOLDERS_UPDATED_KEY, String(Date.now()));
+            scheduleFolderCloudPush();
             renderHistory();
         }
         function toggleDrawerSubfoldersCollapse() {
@@ -3319,8 +3365,80 @@
                     const drawer = document.getElementById('history-drawer');
                     if (drawer && !drawer.classList.contains('hidden')) renderHistory();
                 }
+
+                await syncFoldersFromCloud();
             } catch (e) {
                 console.error("Background sync failed:", e);
+            }
+        }
+
+        async function syncFoldersFromCloud() {
+            if (!isSyncEnabled || !currentUserId || !fbDb || !navigator.onLine) return;
+            try {
+                const { doc, getDoc, setDoc } = await import("https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js");
+                const ref = doc(fbDb, `users/${currentUserId}/notetrackr_meta/folders`);
+                const snap = await getDoc(ref);
+                const localFolders = getFolders();
+                const localUpdatedAt = Number(localStorage.getItem(FOLDERS_UPDATED_KEY) || 0);
+                const localDeleted = new Set(JSON.parse(localStorage.getItem(FOLDERS_DELETED_KEY) || '[]'));
+
+                if (!snap.exists()) {
+                    if (localFolders.length > 0 || pinnedNoteFolders.size > 0 || recentNoteFolders.length > 0) {
+                        await pushFoldersToCloud();
+                    }
+                    return;
+                }
+
+                const cloud = snap.data() || {};
+                const cloudFolders = Array.isArray(cloud.folders) ? cloud.folders : [];
+                const cloudDeleted = new Set(Array.isArray(cloud.deletedIds) ? cloud.deletedIds : []);
+                const allDeleted = new Set([...localDeleted, ...cloudDeleted]);
+                const cloudUpdatedAt = Number(cloud.updatedAt || 0);
+
+                // Merge by id: base on newer side, include any non-deleted folders from the other side
+                const primary = cloudUpdatedAt >= localUpdatedAt ? cloudFolders : localFolders;
+                const secondary = cloudUpdatedAt >= localUpdatedAt ? localFolders : cloudFolders;
+                const mergedMap = new Map();
+                primary.forEach(f => { if (f?.id && !allDeleted.has(f.id)) mergedMap.set(f.id, f); });
+                secondary.forEach(f => { if (f?.id && !allDeleted.has(f.id) && !mergedMap.has(f.id)) mergedMap.set(f.id, f); });
+                const mergedFolders = Array.from(mergedMap.values());
+
+                if (cloudUpdatedAt >= localUpdatedAt) {
+                    if (Array.isArray(cloud.pinnedFolders)) {
+                        pinnedNoteFolders = new Set(cloud.pinnedFolders.filter(id => !allDeleted.has(id)));
+                        localStorage.setItem('notetrackr_pinned_folders', JSON.stringify(Array.from(pinnedNoteFolders)));
+                    }
+                    if (Array.isArray(cloud.recentFolders)) {
+                        recentNoteFolders = cloud.recentFolders.filter(id => !allDeleted.has(id));
+                        localStorage.setItem('notetrackr_recent_folders', JSON.stringify(recentNoteFolders));
+                    }
+                    if (typeof cloud.includeSubfolders === 'boolean') {
+                        drawerIncludeSubfolders = cloud.includeSubfolders;
+                        localStorage.setItem('notetrackr_include_subfolders', String(drawerIncludeSubfolders));
+                    }
+                }
+
+                saveFolders(mergedFolders, { skipCloud: true });
+                localStorage.setItem(FOLDERS_DELETED_KEY, JSON.stringify(Array.from(allDeleted).slice(-100)));
+                localStorage.setItem(FOLDERS_UPDATED_KEY, String(Math.max(localUpdatedAt, cloudUpdatedAt)));
+
+                // If local had additions/deletions not in cloud, push merged result back
+                if (localUpdatedAt > cloudUpdatedAt || mergedFolders.length !== cloudFolders.length) {
+                    await setDoc(ref, {
+                        folders: mergedFolders,
+                        pinnedFolders: Array.from(pinnedNoteFolders),
+                        recentFolders,
+                        includeSubfolders: drawerIncludeSubfolders,
+                        deletedIds: Array.from(allDeleted).slice(-100),
+                        updatedAt: Math.max(localUpdatedAt, cloudUpdatedAt, Date.now())
+                    }, { merge: true });
+                }
+
+                renderBreadcrumbs();
+                const drawer = document.getElementById('history-drawer');
+                if (drawer && !drawer.classList.contains('hidden')) renderHistory();
+            } catch (e) {
+                console.warn('Folder cloud sync failed:', e);
             }
         }
 

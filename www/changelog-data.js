@@ -2,6 +2,13 @@
 
 export const changelogData = [
     {
+    version: "v18.52.2-alpha",
+    date: "2027-01-01",
+    changes: [
+        "In NoteTrackr: Added Firestore cloud sync for folders and folder preferences (users/{uid}/notetrackr_meta/folders) via scheduleFolderCloudPush(), pushFoldersToCloud(), and syncFoldersFromCloud() inside syncAllNotes(), merging folders, deleted-folder tombstones (notetrackr_deleted_folders), pinnedFolders, recentFolders, and includeSubfolders across devices while preserving localStorage for instant offline boot. Bumped www/version.js to v18.52.2-alpha."
+    ]
+},
+    {
     version: "v18.52.1-alpha",
     date: "2027-01-01",
     changes: [
