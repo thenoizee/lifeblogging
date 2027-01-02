@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.57.0-alpha",
+    date: "2027-01-02",
+    changes: [
+        "In MoneyManagr: Added the Review All Funds modal (#funds-review-modal, openFundsReviewModal(), renderFundsReviewModal()) with entry points in the Planner header, Platform Fund Breakdowns toolbar (with #funds-review-stale-badge due count), Investment Holdings, and the Data Check modal footer.",
+        "In MoneyManagr: Built four position-focused review modes—Focus Mode (1-by-1 guided stepper anchored by fundsReviewFocusId to prevent double-advancing during Firestore onSnapshot syncs), Fast Edit, editable Cards, and By Pot (with per-pot Save & Review Pot / Mark Pot Reviewed Today (No Change) actions)—allowing inline edits to Current Value, Cost Basis, Units (with × Price calcFundValueFromUnitsInReview()), Target %, Unit Price (with 1-click pullFundLivePriceInReview()), and Review Notes, synced to moneyHoldings and linked Account Pots via autoSyncPotFromHoldings().",
+        "In MoneyManagr: Added live KPI summary cards, Last Reviewed freshness pills (#fr-last-reviewed-pill and per-fund Focus badges), dynamic filters and Quick Triage pills (#fr-triage-bar, populateFundsReviewFilters()) that only list options with matching funds, bulk actions (bulkFundsReviewAction()), CSV export (exportFundsReviewCsv()), and full Planner Audit Log integration (verify entries via logPlannerAudit() on every review). Bumped www/version.js to v18.57.0-alpha."
+    ]
+},
+    {
     version: "v18.56.0-alpha",
     date: "2027-01-02",
     changes: [
