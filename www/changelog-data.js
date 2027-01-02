@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.56.0-alpha",
+    date: "2027-01-02",
+    changes: [
+        "In TaskTrackr: Updated Edit History to record and persist task creation and all task edits—preserving editHistory and created timestamps through syncPendingTasks() (local Firestore, TickTick mirror, and temp-ID reconciliation), quickAddTask(), saveTaskModal(), and promoteSubtask().",
+        "In TaskTrackr: Added renderSidePaneHistory() and syncTaskAuditToFirestore() so Edit History in the side pane live-updates on every change and automatically backfills a Task Created entry for existing/backlog TickTick tasks (createdTime), local Firestore tasks (normalizing Firestore Timestamp values on created/createdAt), and Google Calendar events (e.created).",
+        "In TaskTrackr: Wired logTaskAudit() and Firestore editHistory persistence into all remaining edit paths, including nesting/un-nesting (nestTasks(), drag-out un-nest, unnestTask()), context-menu actions (handleContextMenuAction() inbox/hide/unhide), priority toggles (toggleTaskPriority()), bulk updates (bulkAction()), drag-and-drop scheduling/Kanban moves (handleSortableDrop(), Kanban sortables), stopRepeating(), subtask actions (addSidePaneSubtask(), addInlineSubtask(), toggleSubtask(), toggleSubtaskFromMain(), promoteSubtask(), checklist reordering), and Review mode rescheduling (applyReviewAction()). Bumped www/version.js to v18.56.0-alpha."
+    ]
+},
+    {
     version: "v18.55.0-alpha",
     date: "2027-01-02",
     changes: [
