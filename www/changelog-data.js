@@ -2,6 +2,16 @@
 
 export const changelogData = [
     {
+    version: "v18.54.0-alpha",
+    date: "2027-01-02",
+    changes: [
+        "In PDF Tools: Added the unified Layer Editor (#panel-layereditor, handleLayereditor()) supporting Select, Draw Redact, Draw Highlight, Draw Box, Draw Text, + Sign (via shared openSignatureModal()), + Image, and Quick Stamps (CONFIDENTIAL, APPROVED, DRAFT, VOID), with zero-flicker renderLayerOverlays(), a Page Layers stack (show/hide, lock/unlock, z-order up/down, delete), a Selected Layer Properties inspector (text, font, size, bold, color, opacity, Center, Duplicate, Apply to All Pages), Permanent Redact (2.5x rasterization), and non-destructive re-editing via embedded le_base.pdf + /LayerEditorData metadata.",
+        "In PDF Tools: Condensed the sidebar navigation by grouping specialized/scan tools (Remove Blank Pages, Split Page in Half, Re-create Book, Stitch Pages, ADF Scan Fixer, Flatten PDF) under a collapsible More & Scan Tools section and matched all sidebar .nav-btn typography (text-[11px] lg:text-xs xl:text-sm font-semibold) to the top navigation bar.",
+        "In PDF Tools: Vendored pdf-lib@1.17.1, pdfjs-dist@3.4.120 (pdf.min.js + pdf.worker.min.js), sortablejs@1.15.0, and jszip@3.10.1 locally under www/pdftools/vendor/ to eliminate CDN connection failures, and moved pdfjsLib.GlobalWorkerOptions.workerSrc initialization into the module script.",
+        "In PDF Tools: Upgraded handleProtect() to perform real client-side RC4 128-bit encryption via @pdfsmaller/pdf-encrypt-lite@1.2.0 and upgraded handleUnlock() with a pdfjsLib password-decryption fallback; fixed .drop-zone.hidden visibility, HiDPI logicalWidth scaling in Redact/Crop, scroll-safe absolute canvas pointer tracking during drag/resize, ResizeObserver overlay alignment, Remove Blank Pages tolerance=0 handling, and sequential async HistoryManager.undo(). Rebuilt www/output.css and bumped www/version.js to v18.54.0-alpha."
+    ]
+},
+    {
     version: "v18.53.0-alpha",
     date: "2027-01-01",
     changes: [
