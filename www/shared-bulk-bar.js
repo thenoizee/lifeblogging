@@ -158,7 +158,8 @@ export function showBulkBar(config = {}) {
             const sel = document.createElement('select');
             if (action.id) sel.id = action.id;
             if (action.ariaLabel) sel.setAttribute('aria-label', action.ariaLabel);
-            sel.className = action.className || 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-xs font-bold border border-gray-300 dark:border-gray-600 rounded-xl px-2.5 py-1.5 outline-none focus:border-blue-500 transition cursor-pointer max-w-[130px] truncate';
+            sel.disabled = Boolean(action.disabled);
+            sel.className = action.className || 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 text-xs font-bold border border-gray-300 dark:border-gray-600 rounded-xl px-2.5 py-1.5 outline-none focus:border-blue-500 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed max-w-[130px] truncate';
             (action.options || []).forEach((opt) => {
                 const o = document.createElement('option');
                 o.value = opt.value ?? '';
@@ -182,8 +183,11 @@ export function showBulkBar(config = {}) {
 
             const input = document.createElement('input');
             input.type = 'date';
+            input.tabIndex = -1;
+            input.setAttribute('aria-hidden', 'true');
             if (action.id) input.id = action.id;
-            input.className = 'absolute inset-0 opacity-0 cursor-pointer w-full h-full';
+            if (action.value) input.value = action.value;
+            input.className = 'absolute inset-0 opacity-0 pointer-events-none w-full h-full';
             if (action.disabled) input.disabled = true;
             input.addEventListener('change', (ev) => {
                 if (typeof action.onChange === 'function') action.onChange(ev.target.value, ev);
@@ -201,8 +205,15 @@ export function showBulkBar(config = {}) {
                 btn.innerHTML = `<i class="${action.icon || 'fa-regular fa-calendar'} text-xs"></i><span>${action.label || 'Date'}</span>`;
             }
             btn.addEventListener('click', () => {
-                if (typeof input.showPicker === 'function') input.showPicker();
-                else input.click();
+                if (btn.disabled) return;
+                if (typeof input.showPicker === 'function') {
+                    try {
+                        input.showPicker();
+                        return;
+                    } catch (_) {}
+                }
+                input.focus();
+                input.click();
             });
 
             wrap.appendChild(btn);

@@ -2,6 +2,15 @@
 
 export const changelogData = [
     {
+    version: "v18.55.0-alpha",
+    date: "2027-01-02",
+    changes: [
+        "In FoodTrackr: Fixed the Bulk Action Bar not appearing on initial Bulk toggle by calling updateBulkButtonState() inside renderDailyLog(), preserved checked selections across re-renders, added orange row highlights (syncBulkRowHighlight()), enabled tapping anywhere on a log row to toggle selection in bulk mode (openProductModalFromLog()), hid section All/None buttons on empty sections, and fixed the Set Dest date picker in www/shared-bulk-bar.js (pointer-events-none on the hidden date input so clicking anywhere on the button opens showPicker()).",
+        "In FoodTrackr: Added a Move to Meal… section selector to the Bulk Action Bar (executeBulkSectionMove()) with a 7-second Undo toast to batch-restore items to their original meal sections.",
+        "In FoodTrackr: Improved the Daily Log and Log Details UI—added a compact #daily-log-totals-strip, a Hide Empty / Show Empty toggle (#toggle-empty-sections-btn), quick + add buttons per meal section (quickAddToSection()), per-item P · C · F macro readouts and eatenAt timestamps, fixed #quantity-unit (g/ml) and #quantity clipping, compacted the Currently Logging banner (#selected-product-display), refined showProductDetailsModal(), and replaced all font-mono classes with tabular-nums. Bumped www/version.js to v18.55.0-alpha."
+    ]
+},
+    {
     version: "v18.54.0-alpha",
     date: "2027-01-02",
     changes: [
